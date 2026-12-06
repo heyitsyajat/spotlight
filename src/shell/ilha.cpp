@@ -33,6 +33,7 @@
 #include <shlobj.h>
 #include <shellapi.h>
 #include <dwmapi.h>
+#include <shellscalingapi.h>
 #include <windowsx.h>
 #include <iphlpapi.h>
 #include <winrt/Windows.Foundation.h>
@@ -2597,4 +2598,15 @@ std::wstring ilha::LetraTexto() {
     double len = g_m.len > 1 ? g_m.len : letra::Duracao();
     double pos = std::clamp(g_m.pos + (g_m.playing ? (anim::Now() - g_m.at) / 1000.0 : 0), 0.0, len > 0 ? len : 0.0);
     return letra::Texto(pos);
+}
+
+int ilha::ReservedOn(HMONITOR mon) {
+    if (!g_on || !g_wnd) return 0;
+    // The Island reserves space at the top of the primary monitor only
+    HMONITOR primary = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+    if (mon != primary) return 0;
+    UINT dx = 96, dy = 96;
+    // MDT_EFFECTIVE_DPI = 0
+    if (FAILED(GetDpiForMonitor(mon, (MONITOR_DPI_TYPE)0, &dx, &dy))) dx = GetDpiForSystem();
+    return (int)std::lround(g_barPt * dx / 96.f);
 }

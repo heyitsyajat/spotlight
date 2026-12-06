@@ -1,7 +1,7 @@
-// Programas instalados ou removidos: o Spotlight e o Launchpad releem a lista de apps sozinhos.
+// Programas instalados ou removidos: o Spotlight rele a lista de apps sozinho.
 // Vigia as pastas do Menu Iniciar (a do usuário e a de todos, onde os instaladores criam os atalhos)
 // e o registro dos pacotes da Microsoft Store. Mudanças em sequência (um instalador cria vários
-// atalhos) esperam 3 s de calma antes da nova leitura.
+// atalhos) esperam 3 s de calma antes da nova leitura. Avisa o Spotlight para reindexar.
 #include "shell.h"
 #include <shlobj.h>
 #include <thread>
@@ -48,7 +48,6 @@ void Watch() {
         if (w == WAIT_TIMEOUT) {  // segunda leitura, com a pasta Aplicativos já em dia (sobretudo ao remover)
             confirm = false;
             spotlight::Rescan();
-            launchpad::Rescan();
             continue;
         }
         if (w >= WAIT_OBJECT_0 + all.size()) { Log(L"instalados: espera falhou (%lu)", GetLastError()); return; }
@@ -61,9 +60,8 @@ void Watch() {
             if (more < WAIT_OBJECT_0 + all.size()) rearm(more - WAIT_OBJECT_0);
             else break;
         }
-        Log(L"instalados: a lista de programas mudou; Spotlight e Launchpad releem os apps");
+        Log(L"instalados: a lista de programas mudou; Spotlight rele os apps");
         spotlight::Rescan();
-        launchpad::Rescan();
         confirm = true;
     }
 }

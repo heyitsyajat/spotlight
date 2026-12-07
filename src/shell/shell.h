@@ -495,7 +495,7 @@ std::vector<Brief> Recentes();  // as notificações da Central agora (qualquer 
 namespace ilha {  // Ilha Dinâmica (ilha.cpp): notch/pílula preta no topo (música, timer, avisos, Estante...); ajuste ilha=1, ilha_estilo
 bool Create(HINSTANCE hi);
 void Reload();                  // ajustes mudaram (ilha, ilha_estilo, ilha_notificacoes, ilha_volume, ilha_passar)
-void SetFullscreen(bool locked); // a janela da frente mudou: confere tela cheia no monitor principal (jogo, vídeo, app) e some na hora
+void SetFullscreen(bool locked, bool appFullscreen = false); // a janela da frente mudou: confere tela cheia no monitor principal (jogo, vídeo, app) e some na hora. appFullscreen: a frente cobre o monitor (F11, YouTube, vídeo, jogo em janela)
 bool On();
 int ReservedOn(HMONITOR mon);  // px que a ilha ocupa no topo daquele monitor (0 se desligada)
 // notificação nova: true = a ilha mostrou (o banner do canto não aparece). icon desenha o ícone do app em r (DIP)

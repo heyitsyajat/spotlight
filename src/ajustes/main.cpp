@@ -638,7 +638,7 @@ void Go(int delta) {
 
 // Issue #292: a busca só olhava o nome do painel e umas palavras-chave; "gênio" não achava a opção do efeito. Agora
 // cada painel é montado uma vez (na primeira busca) e entram no texto procurado os títulos dos grupos, os rótulos, as
-// descrições e as opções de cada linha, no português do código e na língua do WacOS.
+// descrições e as opções de cada linha, no português do código e na língua do Spotlight.
 std::vector<std::wstring> g_sideTexto;  // por item da barra lateral
 std::vector<bool> g_sideFeito;
 const std::wstring& TextoDoPainel(int i) {
@@ -2511,7 +2511,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     int ww = (int)((gg0 ? 740 : th0 ? 801 : 715) * g_scale), wh = (int)(std::min(gg0 ? 690.f : th0 ? 625.f : 640.f, (wa.bottom - wa.top) / g_scale - 60) * g_scale);
     int wx = wa.left + (wa.right - wa.left - ww) / 2, wy = wa.top + (wa.bottom - wa.top - wh) / 2 - (int)(20 * g_scale);
     if (LeJanela(wx, wy, ww, wh, g_scale)) wa.top = std::min<LONG>(wa.top, wy);  // como estava ao fechar (issue #236)
-    g_hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, TrPick(L"Ajustes do Sistema", L"System Settings"), WS_OVERLAPPEDWINDOW,
+    g_hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, TrPick(L"Spotlight Settings", L"Spotlight Settings"), WS_OVERLAPPEDWINDOW,
                              wx, std::max<int>(wy, wa.top), ww, wh, nullptr, nullptr, hi, nullptr);
     ampliacao::Janela(g_hwnd);  // abrir e fechar animados (o Shell anima)
     g_dpi = (float)GetDpiForWindow(g_hwnd); g_scale = g_dpi / 96.f;
@@ -2520,7 +2520,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     g_tahoe = tahoe::On();
     ApplyWindowTheme();
     SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-    if (!gfx::Init(g_hwnd)) { MessageBoxW(nullptr, Tr(L"Não foi possível iniciar o Direct2D."), Tr(L"Ajustes do Sistema"), MB_ICONERROR); return 1; }
+    if (!gfx::Init(g_hwnd)) { MessageBoxW(nullptr, Tr(L"Não foi possível iniciar o Direct2D."), L"Spotlight Settings", MB_ICONERROR); return 1; }
     CreateFormats();
     shadow::Create(g_hwnd);
 

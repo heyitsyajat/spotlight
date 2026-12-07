@@ -609,7 +609,7 @@ void LoadApps() {
     // Ajustes não aparecia ao digitar "ajustes"/"settings"). Com apelidos em português e inglês.
     struct Own { const wchar_t* exe; const wchar_t* name; const wchar_t* words; };
     static const Own own[] = {
-        { EXE_SETTINGS, L"Ajustes do Sistema", L"ajustes settings system settings configuracoes preferencias opcoes painel de controle" },
+        { EXE_SETTINGS, L"Spotlight Settings", L"spotlight settings ajustes settings system settings configuracoes preferencias opcoes painel de controle" },
         { EXE_FINDER, L"Finder", L"arquivos explorador explorer pastas files gerenciador de arquivos" },
         { EXE_MONITOR, L"Monitor de Atividade", L"activity monitor gerenciador de tarefas task manager processos" },
         { EXE_TERMINAL, L"Terminal", L"prompt cmd powershell console linha de comando" },
@@ -980,7 +980,7 @@ std::wstring g_calc;
 const wchar_t* Section(Kind k) {
     switch (k) {
     case K_APP: return Tr(L"Aplicativos");
-    case K_SETTING: return Tr(L"Ajustes do Sistema");
+    case K_SETTING: return L"Spotlight Settings";
     case K_DOC: return Tr(L"Documentos");
     case K_FOLDER: return Tr(L"Pastas");
     case K_IMAGE: return Tr(L"Imagens");
@@ -995,7 +995,7 @@ const wchar_t* Section(Kind k) {
 const wchar_t* KindName(Kind k) {
     switch (k) {
     case K_APP: return Tr(L"Aplicativo");
-    case K_SETTING: return Tr(L"Ajustes do Sistema");
+    case K_SETTING: return L"Spotlight Settings";
     case K_DOC: return Tr(L"Documento");
     case K_FOLDER: return Tr(L"Pasta");
     case K_IMAGE: return Tr(L"Imagem");
@@ -1552,7 +1552,7 @@ void DrawIcon(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const Result& r,
 std::wstring Accessory(const Result& r) {
     switch (r.kind) {
     case K_APP: return L"";
-    case K_SETTING: return EhWin(r.target) ? NomeWin() : Tr(L"Ajustes do Sistema");
+    case K_SETTING: return EhWin(r.target) ? NomeWin() : L"Spotlight Settings";
     case K_WEB: return L"\x2197";
     case K_AI: return L"";
     case K_CALC: return Tr(L"Calculadora");

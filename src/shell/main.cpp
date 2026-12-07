@@ -4,6 +4,7 @@
 #include "shell.h"
 #include "../comum/simbolos.h"
 #include "../comum/ajustes_arquivo.h"
+#include "../comum/atalho.h"
 #include "../comum/idioma.h"
 #include "../comum/nuvem.h"
 #include "../menu/context_menu.h"
@@ -20,6 +21,13 @@
 #include <mmsystem.h>
 #include <tlhelp32.h>
 #pragma comment(lib, "winmm.lib")
+
+// File watch para ajustes.txt — recarrega configurações quando o arquivo muda externamente
+static HANDLE g_ajWatchDir = nullptr;
+static HANDLE g_ajWatchThread = nullptr;
+static std::wstring g_ajWatchPath;
+static void StartAjustesFileWatch();
+static void StopAjustesFileWatch();
 
 HINSTANCE shell::inst;
 std::wstring shell::dir;
@@ -50,7 +58,6 @@ bool shell::Nossa(HWND h) {
 static FILE* g_log;
 static HWND g_msg;
 static UINT WM_SHELLHOOK;
-static RECT g_origWork;
 static std::vector<HWND> g_hiddenBars;
 static std::map<std::wstring, std::wstring> g_settings;
 static bool g_quitting;
@@ -89,10 +96,16 @@ static volatile bool g_winHVoz = false;
 // Padrão desligado: nesta build o seletor foi retirado (seletor::Step/etc. são stubs) — consumindo o Alt+Tab o
 // Alternar Tarefas do Windows não saía mais. Para ligar de novo, seletor_mac=1 (e recriar o seletor).
 static volatile bool g_seletorMac = false;
-// issue #50: o atalho do Spotlight (ajuste atalho_spotlight): 0 Win+Espaço (o do Mac, Cmd+Espaço), 1 Alt+Espaço, 2 Ctrl+Espaço
-static volatile int g_spotAtalho = 0;
+// Atalho do Spotlight: modificadores + Espaço (padrão Alt+Espaço). Só esta combinação é consumida.
+static std::wstring g_spotSpec = L"alt";
+static int g_spotMods = atalho::Alt;
 static bool g_spotSegura;  // o Espaço do atalho apertado (a repetição e o soltar também são nossos)
-static int LeAtalhoSpot() { std::wstring v = shell::Setting(L"atalho_spotlight", L"win"); return v == L"alt" ? 1 : v == L"ctrl" ? 2 : 0; }
+static void ReloadShortcut() {
+    g_spotSpec = shell::Setting(L"atalho_spotlight", L"alt");
+    g_spotMods = atalho::Parse(g_spotSpec);
+}
+static bool SpotsOn() { return shell::Setting(L"spotlight_ativo", L"1") != L"0"; }
+static bool IlhaOn() { return shell::Setting(L"ilha", L"1") != L"0"; }
 static DWORD g_macKeyVk;    // a tecla do atalho: soltar também é nosso (o app não vê uma letra solta)
 static DWORD g_capKey;      // tecla do atalho da Captura de Tela ainda segurada
 static bool g_fullHook = true;  // false: o gancho só existe para a tela de bloqueio (tecla Windows do Launchpad desligada)
@@ -184,226 +197,59 @@ static bool RemapMacKeyboard(const KBDLLHOOKSTRUCT& key, WPARAM message) {
     return true;
 }
 
+static bool SpotlightShortcutHeld() {
+    if (!SpotsOn() || bloqueio::Active()) return false;
+    return atalho::Matches(g_spotMods,
+        GetAsyncKeyState(VK_MENU) < 0,
+        GetAsyncKeyState(VK_CONTROL) < 0,
+        GetAsyncKeyState(VK_SHIFT) < 0,
+        GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0);
+}
+
+// Gancho mínimo: o Windows entrega todas as teclas e recebe de volta todas elas, menos o Espaço
+// da combinação registrada para o Spotlight. Alt, Win, Alt+Tab, Win+Tab e os atalhos nativos
+// nunca são consumidos — era o gancho antigo comendo o Win/Alt que quebrava o teclado.
 static LRESULT CALLBACK KeyHook(int code, WPARAM w, LPARAM l) {
-    if (code == HC_ACTION && RemapMacKeyboard(*reinterpret_cast<KBDLLHOOKSTRUCT*>(l), w)) return 1;
-    if (code == HC_ACTION && w == WM_KEYDOWN && ((KBDLLHOOKSTRUCT*)l)->vkCode == VK_CAPITAL) ilha::CapsLock();  // Ilha Dinâmica: aviso do Caps Lock
-    if (code == HC_ACTION && g_volumeKeys && !bloqueio::Active()) {
-        // teclas de volume (Fn + F-teclas): o Shell muda o volume em 16 passos e mostra o aviso do Mac
-        // (o painel do Windows não aparece). Só essas três teclas: os atalhos Ctrl+Alt+Shift+F11/F12 seguem livres.
-        auto* k = (KBDLLHOOKSTRUCT*)l;
-        // F14/F15: as teclas de brilho do teclado do Mac (e um atalho para teclados de PC com teclas programáveis); issue #38
-        // sem nenhuma tela com brilho controlável (já conferido), elas passam: F13-F24 são atalhos comuns de teclas de
-        // macro (cenas do OBS...) e antes sumiam no PC inteiro sem fazer nada
-        if (k->dwExtraInfo != KEY_MARK && (k->vkCode == VK_F14 || k->vkCode == VK_F15) && !central::SemBrilho()) {
-            if (w == WM_KEYDOWN || w == WM_SYSKEYDOWN) PostMessageW(g_msg, WM_APP_VOLUME, k->vkCode, 0);
+    if (code != HC_ACTION) return CallNextHookEx(g_kbHook, code, w, l);
+    auto* k = reinterpret_cast<KBDLLHOOKSTRUCT*>(l);
+    if (k->dwExtraInfo == KEY_MARK) return CallNextHookEx(g_kbHook, code, w, l);
+    const bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
+    const bool up = w == WM_KEYUP || w == WM_SYSKEYUP;
+
+    // Reconfiguração de teclado opcional (desligada por padrão).
+    if ((g_swapLeftModifiers || g_macSpaceKeys) && RemapMacKeyboard(*k, w)) return 1;
+
+    // Atalho registrado do Spotlight: consome só o Espaço. Os modificadores seguem para o
+    // Windows; a tecla inerte 0xE8 impede que o Alt/Win remanescente abra menu/Iniciar.
+    if (k->vkCode == VK_SPACE && SpotlightShortcutHeld()) {
+        if (down && !g_spotSegura) {
+            Inject(0xE8, false); Inject(0xE8, true);
+            PostMessageW(g_msg, WM_APP_SPOTLIGHT, 0, 0);
+        }
+        g_spotSegura = down;
+        return 1;
+    }
+    if (up) g_spotSegura = false;
+
+    // Dynamic Island: avisos de Caps Lock, volume, mídia e brilho. Quando a Ilha está
+    // desligada essas teclas voltam intactas para o Windows.
+    if (IlhaOn() && !bloqueio::Active()) {
+        if (k->vkCode == VK_CAPITAL && down) ilha::CapsLock();
+        if (g_volumeKeys && (k->vkCode == VK_F14 || k->vkCode == VK_F15) && !central::SemBrilho()) {
+            if (down) PostMessageW(g_msg, WM_APP_VOLUME, k->vkCode, 0);
             return 1;
         }
-        if (k->dwExtraInfo != KEY_MARK && (k->vkCode == VK_VOLUME_UP || k->vkCode == VK_VOLUME_DOWN || k->vkCode == VK_VOLUME_MUTE)) {
-            if (w == WM_KEYDOWN || w == WM_SYSKEYDOWN) {
+        if (g_volumeKeys && (k->vkCode == VK_VOLUME_UP || k->vkCode == VK_VOLUME_DOWN || k->vkCode == VK_VOLUME_MUTE)) {
+            if (down) {
                 bool fine = GetAsyncKeyState(VK_SHIFT) < 0 && GetAsyncKeyState(VK_MENU) < 0;
                 PostMessageW(g_msg, WM_APP_VOLUME, k->vkCode, fine);
             }
             return 1;
         }
-    }
-    if (code == HC_ACTION && !bloqueio::Active()) {
-        // teclas de mídia (issue #37: com o WacOS aberto não faziam nada): o Shell manda o comando à sessão de mídia
-        // atual do Windows (a mesma que a Ilha mostra), sem depender do caminho do Explorador
-        auto* k = (KBDLLHOOKSTRUCT*)l;
-        DWORD vk = k->vkCode;
-        // issue #50: Alt+Espaço ou Ctrl+Espaço abrem o Spotlight (quando escolhidos em Ajustes > Spotlight)
-        if (g_spotAtalho && k->dwExtraInfo != KEY_MARK && vk == VK_SPACE) {
-            bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
-            bool alt = (k->flags & LLKHF_ALTDOWN) != 0, ctrl = GetAsyncKeyState(VK_CONTROL) < 0, shift = GetAsyncKeyState(VK_SHIFT) < 0;
-            bool win = GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0;
-            bool combina = !shift && !win && (g_spotAtalho == 1 ? alt && !ctrl : ctrl && !alt);
-            if (down && combina) {
-                if (!g_spotSegura) {
-                    // a tecla muda (0xE8): o Alt solto depois não vira um "Alt sozinho" (que abre o menu do app da frente)
-                    if (alt) { Inject(0xE8, false); Inject(0xE8, true); }
-                    PostMessageW(g_msg, WM_APP_SPOTLIGHT, 0, 0);
-                }
-                g_spotSegura = true;
-                return 1;
-            }
-            if (!down && g_spotSegura) { g_spotSegura = false; return 1; }
-        }
-        if (k->dwExtraInfo != KEY_MARK && (vk == VK_MEDIA_PLAY_PAUSE || vk == VK_MEDIA_NEXT_TRACK || vk == VK_MEDIA_PREV_TRACK || vk == VK_MEDIA_STOP)) {
-            if (w == WM_KEYDOWN || w == WM_SYSKEYDOWN) PostMessageW(g_msg, WM_APP_VOLUME, vk, 0);
+        if (k->vkCode == VK_MEDIA_PLAY_PAUSE || k->vkCode == VK_MEDIA_NEXT_TRACK ||
+            k->vkCode == VK_MEDIA_PREV_TRACK || k->vkCode == VK_MEDIA_STOP) {
+            if (down) PostMessageW(g_msg, WM_APP_VOLUME, k->vkCode, 0);
             return 1;
-        }
-    }
-    if (code == HC_ACTION && bloqueio::Active()) {
-        // tela travada: nada de Iniciar, Alt+Tab, Ctrl+Esc, Alt+Esc, Alt+F4, Ctrl+Shift+Esc (Ctrl+Alt+Del não dá para barrar)
-        auto* k = (KBDLLHOOKSTRUCT*)l;
-        bool alt = (k->flags & LLKHF_ALTDOWN) != 0, ctrl = GetAsyncKeyState(VK_CONTROL) < 0;
-        DWORD vk = k->vkCode;
-        if (vk == VK_LWIN || vk == VK_RWIN || vk == VK_APPS) { g_winDown = false; return 1; }
-        if ((alt && (vk == VK_TAB || vk == VK_ESCAPE || vk == VK_F4 || vk == VK_SPACE)) || (ctrl && vk == VK_ESCAPE)) return 1;
-        g_altTab = false;
-        return CallNextHookEx(g_kbHook, code, w, l);
-    }
-    if (!g_fullHook) return CallNextHookEx(g_kbHook, code, w, l);
-    if (code == HC_ACTION) {
-        auto* k = (KBDLLHOOKSTRUCT*)l;
-        if (k->dwExtraInfo != KEY_MARK) {
-            bool down = w == WM_KEYDOWN || w == WM_SYSKEYDOWN;
-            bool win = k->vkCode == VK_LWIN || k->vkCode == VK_RWIN;
-            // issue #60: o "soltar" do Win às vezes não passa por aqui (solto numa janela de administrador, no UAC, na
-            // tela do Ctrl+Alt+Del...). Aí o gancho achava que o Win seguia apertado: Shift+S abria a Captura de Tela e
-            // ←/→ jogavam a janela para a metade da tela. O Win desce sempre para o Windows (CallNextHookEx), então o
-            // estado real dele vale aqui; o mesmo para o Alt do seletor de apps.
-            if (!win && g_winDown && GetAsyncKeyState(VK_LWIN) >= 0 && GetAsyncKeyState(VK_RWIN) >= 0) {
-                g_winDown = false; g_capKey = 0; g_macKeyVk = 0;
-            }
-            if (g_altTab && k->vkCode != VK_LMENU && k->vkCode != VK_RMENU && k->vkCode != VK_MENU && GetAsyncKeyState(VK_MENU) >= 0) {
-                g_altTab = false;
-                PostMessageW(g_msg, WM_APP_SWITCH_END, 0, 0);
-            }
-            if (win) {
-                auto mods = [] { return GetAsyncKeyState(VK_CONTROL) < 0 || GetAsyncKeyState(VK_SHIFT) < 0 || GetAsyncKeyState(VK_MENU) < 0; };
-                if (shell::nativo) {
-                    // modo nativo (dentro do explorer): a tecla segue para o Windows; o atalho reinjetado daqui não
-                    // valia (Win+R não abria). Sozinha, ao soltar, abre o Iniciar do Windows
-                    if (down) {
-                        if (!g_winDown) { g_winDown = true; g_winCombo = mods(); g_winEaten = false; g_spaceHeld = false; g_tabHeld = false; g_winVk = k->vkCode; g_winAt = k->time; }
-                    } else if (g_winDown) {
-                        g_winDown = false;
-                        if (!g_winCombo && k->time - g_winAt <= 1000) return CallNextHookEx(g_kbHook, code, w, l);  // Win sozinho: Iniciar do Windows
-                    }
-                    return CallNextHookEx(g_kbHook, code, w, l);
-                }
-                // A tecla segue para o Windows desde que desce (como no modo nativo): AltSnap e afins (Win + arrastar) a veem
-                // segurada, sem atraso e sem o Shell mexer no clique (issue #21: segurar o clique e devolver dava um tranco,
-                // o cursor não mudava e o clique direito às vezes travava). Os nossos atalhos (Win+Espaço, Win+I...) comem só a
-                // letra. Ao soltar, a tecla muda (0xE8) antes do Win: o Windows não vê um Win "sozinho" e o Iniciar não abre.
-                if (down) {
-                    if (!g_winDown) {
-                        g_winDown = true; g_winCombo = mods(); g_winEaten = false; g_spaceHeld = false; g_tabHeld = false; g_winVk = k->vkCode; g_winAt = k->time;
-                        g_winPassed = false;
-                    }
-                    return CallNextHookEx(g_kbHook, code, w, l);
-                }
-                if (g_winDown) {
-                    g_winDown = false;
-                    // Win sozinho (sem combinação WacOS): deixa o Windows tratar (abre o Iniciar)
-                    if (!g_winCombo && k->time - g_winAt <= 1000) return CallNextHookEx(g_kbHook, code, w, l);
-                    // Combinação que foi para o Windows (Win+V, Win+., Win+E, Win+D, Win+R...): ele mesmo não abre o Iniciar, e a tecla muda chegava
-                    // ao painel que acabou de abrir: o histórico da Área de Transferência piscava e fechava (issue #27, 22/11/2026)
-                    if (g_winPassed && !g_winEaten) return CallNextHookEx(g_kbHook, code, w, l);
-                    // a tecla muda e o soltar do Win vão juntos, nesta ordem: deixando o soltar de verdade passar, a muda
-                    // (mandada daqui de dentro) chegava depois dele e o Iniciar abria
-                    Inject(0xE8, false); Inject(0xE8, true);
-                    Inject(k->vkCode, true);
-                    return 1;
-                }
-                return CallNextHookEx(g_kbHook, code, w, l);
-            } else if (g_seletorMac && k->vkCode == VK_TAB && down && !g_winDown && GetAsyncKeyState(VK_MENU) < 0 && GetAsyncKeyState(VK_CONTROL) >= 0 &&
-                       (g_altTab || !jogo::NaFrente())) {
-                // issue #360: com um jogo na frente (modo jogo), o Alt+Tab fica com o Windows, que sabe tirar o jogo da tela
-                // cheia (sem borda ou exclusiva). O seletor do Shell aparecia atrás do jogo ou não levava a outra janela
-                // para a frente, e só funcionava depois de algumas tentativas
-                // Alt+Tab: o seletor de apps do Mac no lugar do Alternar Tarefas do Windows. A tecla "muda"
-                // (0xE8) evita que o app da frente veja um Alt sozinho ao soltar e abra o menu dele
-                if (!g_altTab) { Inject(0xE8, false); Inject(0xE8, true); }
-                g_altTab = true;
-                PostMessageW(g_msg, WM_APP_SWITCH, GetAsyncKeyState(VK_SHIFT) < 0 ? (WPARAM)-1 : 1, 0);
-                return 1;
-            } else if (g_altTab && down && (k->vkCode == 'Q' || k->vkCode == 'H' || k->vkCode == VK_ESCAPE || k->vkCode == VK_LEFT || k->vkCode == VK_RIGHT)) {
-                if (k->vkCode == VK_ESCAPE) g_altTab = false;
-                PostMessageW(g_msg, WM_APP_SWITCH_KEY, k->vkCode, 0);
-                return 1;
-            } else if (g_altTab && !down && (k->vkCode == VK_LMENU || k->vkCode == VK_RMENU || k->vkCode == VK_MENU)) {
-                g_altTab = false;
-                PostMessageW(g_msg, WM_APP_SWITCH_END, 0, 0);  // o Alt solto segue para o Windows normalmente
-            } else if (k->vkCode == VK_ESCAPE && down && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_SHIFT) < 0 && GetAsyncKeyState(VK_MENU) >= 0) {
-                // Ctrl+Shift+Esc: o nosso Monitor de Atividade no lugar do Gerenciador de Tarefas
-                PostMessageW(g_msg, WM_APP_MONITOR, 0, 0);
-                return 1;
-            } else if (k->vkCode == VK_ESCAPE && down && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_MENU) < 0 && GetAsyncKeyState(VK_SHIFT) >= 0) {
-                // Ctrl+Alt+Esc: Forçar Encerrar Aplicativos (Command+Option+Esc do Mac)
-                PostMessageW(g_msg, WM_APP_MONITOR, 1, 0);
-                return 1;
-            } else if (k->vkCode == VK_SPACE && g_winDown && (!g_winCombo || g_winEaten) && g_spotAtalho == 0) {
-                // Win+Espaço: o Spotlight (Cmd+Espaço no Mac; no Windows trocaria o idioma do teclado).
-                // Segurando o Win, cada Espaço abre/fecha de novo; repetição de tecla segurada não conta e
-                // nenhum Espaço chega ao app de baixo
-                if (down && !g_spaceHeld) PostMessageW(g_msg, WM_APP_SPOTLIGHT, 0, 0);
-                g_spaceHeld = down;
-                g_winCombo = g_winEaten = true;
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && k->vkCode == 'S' && GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_CONTROL) >= 0 &&
-                       GetAsyncKeyState(VK_MENU) >= 0 && siri::Pronta()) {
-                // Win+S: a Siri com o campo para digitar (no Windows, o atalho da busca/assistente); de novo fecha
-                g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, WM_APP_SIRI, 0, 0);
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && k->vkCode == 'I') {
-                // Win+I: o nosso Ajustes do Sistema. (Win+Tab segue para a Visão de Tarefas do Windows:
-                // o Mission Control foi retirado nesta build.)
-                g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, WM_APP_SETTINGS, 0, 0);
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && (k->vkCode == VK_UP || k->vkCode == VK_DOWN) &&
-                       GetPropW(GetForegroundWindow(), L"MacJanela")) {
-                // Win+↑/↓ em janela com a barra do Mac: sem o botão de maximizar o Windows ignora; fazemos nós
-                g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, WM_APP_SNAP, k->vkCode, 0);
-                return 1;
-            } else if (g_macKeyVk && k->vkCode == g_macKeyVk && !down) {
-                g_macKeyVk = 0;
-                return 1;
-            } else if (g_macKeys && g_winDown && down && (!g_winCombo || g_winEaten) && (k->vkCode == 'Q' || (k->vkCode == 'H' && !g_winHVoz) || k->vkCode == 'W') &&
-                       GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_MENU) >= 0) {
-                // Win+Q encerra o app da frente, Win+H oculta, Win+W fecha a janela (como Cmd no Mac). Segurando o
-                // Win, cada toque vale de novo; a repetição da tecla segurada não conta
-                if (g_macKeyVk != k->vkCode) PostMessageW(g_msg, WM_APP_MACKEY, k->vkCode, 0);
-                g_macKeyVk = k->vkCode;
-                g_winCombo = g_winEaten = true;
-                return 1;
-            } else if (g_macKeys && g_winDown && down && k->vkCode == 'F' && GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 &&
-                       [] { wchar_t c[32] = {}; HWND f = GetForegroundWindow(); return f && GetClassNameW(f, c, 32) && !wcscmp(c, L"QuickTimeJanela"); }()) {
-                // issue #155: Cmd+F e Ctrl+Cmd+F (Win+F e Ctrl+Win+F) põem o QuickTime em tela cheia; antes o Windows
-                // ficava com o Win+F (Hub de Comentários) e nada acontecia. O mesmo aviso que o botão de tela cheia manda.
-                if (g_macKeyVk != k->vkCode) PostMessageW(GetForegroundWindow(), WM_KEYDOWN, 'F', 1);
-                g_macKeyVk = k->vkCode;
-                g_winCombo = g_winEaten = true;
-                return 1;
-            } else if (g_capKey && k->vkCode == g_capKey && !down) {
-                g_capKey = 0;  // fim do atalho da Captura de Tela: a tecla solta também é nossa
-                return 1;
-            } else if (g_winDown && down && GetAsyncKeyState(VK_SHIFT) < 0 && GetAsyncKeyState(VK_MENU) >= 0 &&
-                       (k->vkCode == '3' || k->vkCode == '4' || k->vkCode == '5' || k->vkCode == 'S') && g_capturaExe) {
-                // Win+Shift+3/4/5 (Cmd+Shift+3/4/5 do Mac) e Win+Shift+S: a nossa Captura de Tela
-                // (WacOSScreenshot.exe) no lugar da Ferramenta de Captura; com Ctrl, só área de transferência.
-                // A tecla segurada (repetição) não abre de novo; a tecla muda (0xE8) faz o Windows não ver
-                // um Win sozinho ao soltar (o Win e o Shift já foram devolvidos a ele: combinação)
-                if (g_capKey != k->vkCode) {
-                    g_capKey = k->vkCode;
-                    Inject(0xE8, false); Inject(0xE8, true);
-                    int kind = k->vkCode == 'S' ? 4 : (int)(k->vkCode - '0');
-                    PostMessageW(g_msg, WM_APP_CAPTURA, kind, GetAsyncKeyState(VK_CONTROL) < 0 ? 1 : 0);
-                }
-                return 1;
-            } else if (g_winDown && down && k->vkCode == 'S' && GetAsyncKeyState(VK_SHIFT) < 0 && GetAsyncKeyState(VK_CONTROL) >= 0 && mesa::Standalone()) {
-                // Win+Shift+S sem a nossa Captura de Tela: a Ferramenta de Captura do Windows (quem atende é
-                // o Explorador quando ele é o shell; sem ele, fazemos nós)
-                PostMessageW(g_msg, WM_APP_WINKEY, 'S', 0);
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && mesa::Standalone() && (k->vkCode == 'E' || k->vkCode == 'R' || k->vkCode == 'D')) {
-                // Win+E/R/D sem o Explorador: fazemos nós (Finder, Executar, mostrar a mesa). Com o Explorador
-                // rodando (a regra comum) estes atalhos seguem para o Windows — caem no desfecho genérico de baixo.
-                g_winCombo = g_winEaten = true;
-                PostMessageW(g_msg, WM_APP_WINKEY, k->vkCode, 0);
-                return 1;
-            } else if (g_winDown && down && !g_winCombo && shell::nativo) {
-                g_winCombo = true;  // nativo: a tecla Windows já foi para o Windows; esta segue também
-            } else if (g_winDown && down && !g_winCombo) {
-                // combinação do Windows (Win+E, Win+D, Win+R, Win+V...): a tecla Win já foi para ele; esta segue
-                // também, para o atalho nativo do Windows continuar funcionando
-                g_winCombo = true;
-                g_winPassed = true;
-            }
         }
     }
     return CallNextHookEx(g_kbHook, code, w, l);
@@ -653,6 +499,68 @@ static void LoadSettings() {
     anim::reduceMotion = shell::Setting(L"reduzir_movimento", L"0") == L"1";
 }
 
+// File watch thread para ajustes.txt
+static void AjustesFileWatchThread() {
+    BYTE buffer[1024];
+    DWORD bytesReturned;
+    while (g_ajWatchDir) {
+        if (ReadDirectoryChangesW(
+                g_ajWatchDir,
+                buffer,
+                sizeof(buffer),
+                FALSE,  // não recursivo
+                FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE,
+                &bytesReturned,
+                nullptr,
+                nullptr)) {
+            // Arquivo mudou — recarregar configurações
+            LoadSettings();
+            // Notificar Island/Spotlight/etc que as configurações mudaram
+            static UINT reload = RegisterWindowMessageW(L"ShellAjustesMudaram");
+            PostMessageW(g_msg, reload, 0, 0);
+        } else {
+            DWORD err = GetLastError();
+            if (err == ERROR_OPERATION_ABORTED || err == ERROR_INVALID_HANDLE) break;
+            Sleep(1000);  // evitar loop apertado em erro
+        }
+    }
+}
+
+static void StartAjustesFileWatch() {
+    PWSTR p = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &p))) return;
+    g_ajWatchPath = std::wstring(p) + L"\\Shell";
+    CoTaskMemFree(p);
+
+    g_ajWatchDir = CreateFileW(
+        g_ajWatchPath.c_str(),
+        FILE_LIST_DIRECTORY,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
+        nullptr);
+
+    if (g_ajWatchDir == INVALID_HANDLE_VALUE) {
+        g_ajWatchDir = nullptr;
+        return;
+    }
+
+    g_ajWatchThread = CreateThread(nullptr, 0, (LPTHREAD_START_ROUTINE)AjustesFileWatchThread, nullptr, 0, nullptr);
+}
+
+static void StopAjustesFileWatch() {
+    if (g_ajWatchDir) {
+        CloseHandle(g_ajWatchDir);
+        g_ajWatchDir = nullptr;
+    }
+    if (g_ajWatchThread) {
+        WaitForSingleObject(g_ajWatchThread, 2000);
+        CloseHandle(g_ajWatchThread);
+        g_ajWatchThread = nullptr;
+    }
+}
+
 // ---- barra de tarefas do Windows: escondida enquanto o shell roda
 static void HideTaskbars() {
     if (shell::nativo) return;  // nativo: a barra do Windows é o próprio Shell (a MacBarra a mantém escondida)
@@ -681,91 +589,20 @@ static void CALLBACK OnBarraWindows(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG
 }
 
 static void ShowTaskbars() {
+    // Só volta a barra que o Shell escondeu (nesta build nenhuma: a Ilha é sobreposição). A barra do Explorador que
+    // está escondida pelo ocultar automático do usuário NÃO é mexida: mostrá-la aqui (o bloco do issue #37, de quando
+    // o Shell escondia a barra) deixava ela à mostra depois de cada saída/reinício do Shell, até o usuário mexer no
+    // mouse — era o "ocultar automático parou de funcionar".
     for (HWND h : g_hiddenBars) if (IsWindow(h)) ShowWindowAsync(h, SW_SHOWNOACTIVATE);
     g_hiddenBars.clear();
-    // issue #37 (a barra do Windows sumia ao sair): o Explorador que reiniciou com o Shell aberto cria uma barra nova,
-    // que não está na lista acima. Toda barra do Explorador escondida volta.
-    EnumWindows([](HWND h, LPARAM) -> BOOL {
-        wchar_t c[64] = {}; GetClassNameW(h, c, 64);
-        if ((!wcscmp(c, L"Shell_TrayWnd") || !wcscmp(c, L"Shell_SecondaryTrayWnd")) && !apps::IsShellWindow(h) && !IsWindowVisible(h)) {
-            DWORD pid = 0; GetWindowThreadProcessId(h, &pid);
-            if (pid != GetCurrentProcessId()) ShowWindowAsync(h, SW_SHOWNOACTIVATE);
-        }
-        return TRUE;
-    }, 0);
 }
 
-// Barra do Windows nos outros monitores: só esconder não segurava (o Explorador a mostrava de novo e ela
-// reservava espaço). Enquanto o Shell roda, desliga "Mostrar a barra de tarefas em todos os monitores"
-// (HKCU ...\Explorer\Advanced\MMTaskbarEnabled = 0, a mesma chave da Configuração do Windows). O valor de antes
-// fica em ajustes.txt (barra_windows_monitores_antes: 0, 1 ou "x" = não existia) e volta ao sair.
-static const wchar_t* MM_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+// A barra do Windows e as preferências dela são do usuário: o Spotlight/Ilha não mexem no ocultar automático
+// nem no MMTaskbarEnabled. (Antes o Shell desligava o ocultar automático e a barra dos outros monitores enquanto
+// rodava; com a Ilha como sobreposição isso deixou de ser necessário e quebrava o ocultar automático do usuário.)
 
-static void TellExplorerTray() {  // o Explorador relê o ajuste da barra (como a Configuração faz)
-    std::thread([] {
-        EnumWindows([](HWND h, LPARAM) -> BOOL {
-            wchar_t c[64] = {}; GetClassNameW(h, c, 64);
-            if (!wcscmp(c, L"Shell_TrayWnd") && !apps::IsShellWindow(h))
-                SendMessageTimeoutW(h, WM_SETTINGCHANGE, 0, (LPARAM)L"TraySettings", SMTO_ABORTIFHUNG, 1000, nullptr);
-            return TRUE;
-        }, 0);
-    }).detach();
-}
-
-// Barra do Windows em "ocultar automaticamente" (issue #37): com ela escondida pelo Shell, o Explorador devolvia a área
-// de trabalho para a tela inteira ~6 vezes por segundo, o Shell punha a dele de volta, e as janelas maximizadas eram
-// reencaixadas a cada vez (as travadas). Ao sair, a barra ficava num estado estranho e não voltava. Enquanto o Shell
-// roda, o ocultar automático fica desligado (a barra está escondida de qualquer jeito) e volta ao sair; o estado de
-// antes fica em ajustes.txt (barra_windows_ocultar_antes).
-static UINT_PTR EstadoDaBarra(bool set, UINT_PTR estado) {
-    APPBARDATA d{ sizeof(d) };
-    d.lParam = (LPARAM)estado;
-    return SHAppBarMessage(set ? ABM_SETSTATE : ABM_GETSTATE, &d);
-}
-static void OcultarAutomaticoOff() {
-    UINT_PTR st = EstadoDaBarra(false, 0);
-    if (!(st & ABS_AUTOHIDE)) return;
-    if (shell::Setting(L"barra_windows_ocultar_antes", L"").empty())
-        shell::SetSetting(L"barra_windows_ocultar_antes", std::to_wstring((unsigned)st));
-    EstadoDaBarra(true, st & ~(UINT_PTR)ABS_AUTOHIDE);
-    Log(L"barra do Windows: ocultar automaticamente desligado enquanto o Shell roda (estado %u)", (unsigned)st);
-}
-static void OcultarAutomaticoRestore() {
-    std::wstring before = shell::Setting(L"barra_windows_ocultar_antes", L"");
-    if (before.empty()) return;
-    EstadoDaBarra(true, (UINT_PTR)_wtoi(before.c_str()));
-    shell::SetSetting(L"barra_windows_ocultar_antes", L"");
-    Log(L"barra do Windows: ocultar automaticamente devolvido (estado %ls)", before.c_str());
-}
-
-static void SecondaryTaskbarsOff() {
-    if (shell::nativo) return;
-    OcultarAutomaticoOff();
-    DWORD v = 0, cb = sizeof(v);
-    bool had = RegGetValueW(HKEY_CURRENT_USER, MM_KEY, L"MMTaskbarEnabled", RRF_RT_REG_DWORD, nullptr, &v, &cb) == ERROR_SUCCESS;
-    if (had && v == 0) return;  // já desligado (pelo usuário ou por nós antes)
-    if (shell::Setting(L"barra_windows_monitores_antes", L"").empty())
-        shell::SetSetting(L"barra_windows_monitores_antes", had ? std::to_wstring(v) : L"x");
-    DWORD zero = 0;
-    if (RegSetKeyValueW(HKEY_CURRENT_USER, MM_KEY, L"MMTaskbarEnabled", REG_DWORD, &zero, sizeof(zero)) == ERROR_SUCCESS) {
-        Log(L"registro: HKCU\\%ls\\MMTaskbarEnabled = 0 (antes: %ls) - barra do Windows só no monitor principal", MM_KEY, had ? std::to_wstring(v).c_str() : L"não existia");
-        TellExplorerTray();
-    }
-}
-
-static void SecondaryTaskbarsRestore() {
-    OcultarAutomaticoRestore();
-    std::wstring before = shell::Setting(L"barra_windows_monitores_antes", L"");
-    if (before.empty()) return;
-    if (before == L"x") RegDeleteKeyValueW(HKEY_CURRENT_USER, MM_KEY, L"MMTaskbarEnabled");
-    else { DWORD v = (DWORD)_wtoi(before.c_str()); RegSetKeyValueW(HKEY_CURRENT_USER, MM_KEY, L"MMTaskbarEnabled", REG_DWORD, &v, sizeof(v)); }
-    shell::SetSetting(L"barra_windows_monitores_antes", L"");
-    Log(L"registro: MMTaskbarEnabled devolvido (%ls)", before == L"x" ? L"apagado, não existia" : before.c_str());
-    TellExplorerTray();
-}
-
-// Área de trabalho de cada monitor: a barra de menus em cima (todos têm a sua) e o Dock embaixo (só no
-// monitor dele). O SPI_SETWORKAREA vale para o monitor que contém o retângulo.
+// Área de trabalho de cada monitor: a do Windows, sem reserva nenhuma do Shell. A Ilha Dinâmica é uma
+// sobreposição (sempre no topo, fora do layout), então não ocupa espaço e não muda a área de trabalho.
 std::vector<HWND> shell::AlheiasNoTopo() {
     std::vector<HWND> v;  // de cima para baixo
     DWORD eu = GetCurrentProcessId();
@@ -791,74 +628,28 @@ void shell::DevolveAlheias(const std::vector<HWND>& v) {
 }
 
 RECT shell::WorkAreaFor(HMONITOR hm) {
+    // A área de trabalho é a do Windows: já desconta a barra dele e as AppBar de outros programas. O Shell não
+    // reserva nada (esta build não tem barra de menus nem Dock; a Ilha Dinâmica é sobreposição, não layout).
     MONITORINFO mi{ sizeof(mi) };
     if (!GetMonitorInfoW(hm, &mi)) return {};
-    RECT want = mi.rcMonitor;
-    want.top += ilha::ReservedOn(hm);  // Dynamic Island at top of primary monitor
-    if (dock::OnMonitor(hm)) {
-        int r = dock::ReservedOn(hm);
-        if (dock::Posicao() == 1) want.left += r;
-        else if (dock::Posicao() == 2) want.right -= r;
-        else want.bottom -= std::max(r, menubar::ReservedBottom(hm));  // barra embaixo: com o Dock oculto, a altura dela
-    }
-    // issue #384: a borda que outro programa reservou (AppBar, como o SideDesk) continua dele
-    for (auto& ab : tray::AppBars()) {
-        RECT r;
-        if (!IsWindowVisible(ab.hwnd) || !GetWindowRect(ab.hwnd, &r) || MonitorFromWindow(ab.hwnd, MONITOR_DEFAULTTONULL) != hm) continue;
-        if (ab.edge == 0 && r.left <= mi.rcMonitor.left + 2) want.left = std::max(want.left, r.right);
-        else if (ab.edge == 2 && r.right >= mi.rcMonitor.right - 2) want.right = std::min(want.right, r.left);
-        else if (ab.edge == 1 && r.top <= mi.rcMonitor.top + 2) want.top = std::max(want.top, r.bottom);
-        else if (ab.edge == 3 && r.bottom >= mi.rcMonitor.bottom - 2) want.bottom = std::min(want.bottom, r.top);
-    }
-    if (want.right - want.left < 200 || want.bottom - want.top < 200) { want = mi.rcMonitor; want.top += ilha::ReservedOn(hm); }  // conta errada: como antes
-    return want;
+    return mi.rcWork;
 }
 
 void shell::ApplyWorkArea() {
+    // Nada a aplicar: sem reserva, WorkAreaFor(hm) é sempre o rcWork do Windows. Antes daqui saía SPI_SETWORKAREA
+    // com uma faixa reservada no topo (a Ilha), que quebrava a tela cheia e a área de trabalho da barra do Windows.
     if (g_quitting) return;
-    struct Ctx { HMONITOR dock; bool changed; } ctx{ dock::MonitorHandle(), false };
-    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM p) -> BOOL {
-        auto* c = (Ctx*)p;
-        MONITORINFO mi{ sizeof(mi) };
-        if (!GetMonitorInfoW(hm, &mi)) return TRUE;
-        RECT want = shell::WorkAreaFor(hm), cur = mi.rcWork;
-        (void)c;
-        if (EqualRect(&want, &cur)) return TRUE;
-        static int times;
-        Log(L"área de trabalho estava %d,%d-%d,%d; agora %d,%d-%d,%d (vez %d)", cur.left, cur.top, cur.right, cur.bottom,
-            want.left, want.top, want.right, want.bottom, ++times);
-        // Sem SPIF_SENDCHANGE: o aviso geral fazia o Explorador recalcular e desfazer (briga a cada 2 s).
-        SystemParametersInfoW(SPI_SETWORKAREA, 0, &want, 0);
-        c->changed = true;
-        return TRUE;
-    }, (LPARAM)&ctx);
-    if (!ctx.changed) return;
-    // Avisa só as janelas dos apps: o DefWindowProc reencaixa as maximizadas na área nova.
-    EnumWindows([](HWND h, LPARAM) -> BOOL {
-        if (!IsWindowVisible(h) || apps::IsShellWindow(h)) return TRUE;
-        wchar_t c[64]; GetClassNameW(h, c, 64);
-        if (!wcscmp(c, L"Shell_TrayWnd") || !wcscmp(c, L"Shell_SecondaryTrayWnd") || mesa::IsDeskClass(c)) return TRUE;
-        // estacionada pelo Organizador Visual: reencaixada, a maximizada voltaria para a tela
-        if (IsZoomed(h) && !palco::Estacionada(h)) SendMessageTimeoutW(h, WM_SETTINGCHANGE, SPI_SETWORKAREA, 0, SMTO_ABORTIFHUNG, 200, nullptr);
-        return TRUE;
-    }, 0);
 }
 
 static void Restore() {
     if (g_quitting) return;
     g_quitting = true;
+    StopAjustesFileWatch();  // parar file watch antes de sair
     tray::Stop();
     bloqueio::Stop();   // Win+L volta para o Windows (política apagada)
     ShowTaskbars();
-    SecondaryTaskbarsRestore();
-    // os outros monitores voltam inteiros (a barra do Windows, se voltar lá, reserva o espaço dela)
-    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM) -> BOOL {
-        MONITORINFO mi{ sizeof(mi) };
-        if (GetMonitorInfoW(hm, &mi) && !(mi.dwFlags & MONITORINFOF_PRIMARY)) SystemParametersInfoW(SPI_SETWORKAREA, 0, &mi.rcMonitor, 0);
-        return TRUE;
-    }, 0);
-    SystemParametersInfoW(SPI_SETWORKAREA, 0, &g_origWork, SPIF_SENDCHANGE);
-    Log(L"saindo: barra do Windows e área de trabalho devolvidas");
+    // A área de trabalho nunca foi nossa: nada a devolver (SPI_SETWORKAREA daqui pisava na barra do usuário).
+    Log(L"saindo: barra do Windows devolvida");
 }
 
 // Saindo de verdade: encerra limpo
@@ -1057,7 +848,10 @@ static void CheckFullscreen() {
     }
     dock::SetFullscreen(locked || fs, locked ? nullptr : fm);
     menubar::SetFullscreen(locked || fs, fm, fs ? fg : nullptr);
-    ilha::SetFullscreen(locked);  // a ilha confere sozinha a tela cheia do monitor principal (jogo, vídeo, app)
+    // A Ilha some na tela cheia do monitor dela: a exclusiva (Direct3D/apresentação, conferida na própria Ilha) e a
+    // sem borda — F11, YouTube, vídeo, jogo em janela (issue: esses apps não entravam em tela cheia e a barra do
+    // Windows ficava à mostra, porque uma janela "sempre no topo" em cima do app tira ele da tela cheia).
+    ilha::SetFullscreen(locked, !locked && fs && fm == MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY));
 }
 
 static void CALLBACK OnWinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG, DWORD, DWORD) {
@@ -1091,21 +885,8 @@ static void AutoAppearance() {
 
 static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_NA_INTERFACE) { auto* p = (std::function<void()>*)l; if (p) { (*p)(); delete p; } return 0; }
-    // Outro programa (o Explorador, com a barra do Windows escondida ou em ocultar automaticamente) devolveu a área de
-    // trabalho para a tela inteira: reaplica a nossa NA HORA. Antes esperava o tique de 1 s, e nesse meio-tempo as
-    // janelas maximizadas e os ícones da mesa subiam para baixo da barra de menus e voltavam (issue #1: "a área
-    // pula sem parar"). O nosso próprio SPI_SETWORKAREA vai sem aviso (sem SPIF_SENDCHANGE), então não volta aqui.
-    if (m == WM_SETTINGCHANGE && w == SPI_SETWORKAREA && !g_quitting) {
-        static DWORD win = 0; static int n = 0;
-        DWORD now = GetTickCount();
-        if (now - win > 1000) { win = now; n = 0; }
-        if (++n <= 8) shell::ApplyWorkArea();  // no máximo 8 por segundo (se alguém brigar sem parar, não gira em laço)
-        // issue #62: a barra do Windows em "ocultar automaticamente" ligada DEPOIS do início (ou no primeiro início, com o
-        // Explorador ainda subindo e o estado dela lido vazio) brigava pela área de trabalho: maximizar o Chrome fazia a tela
-        // inteira "piscar". A conferência do início (#37) só rodava uma vez e não no modo nativo; agora a briga mesmo
-        // (3 ou mais trocas em 1 s) desliga o ocultar automático até o Shell sair (volta sozinho ao sair).
-        if (n == 3) OcultarAutomaticoOff();
-    }
+    // A área de trabalho é do Windows: o Shell não reage a SPI_SETWORKAREA (não reserva espaço, então também não
+    // precisa desfazer o que o Explorador ou a barra do usuário façam com ela).
     static UINT reload = RegisterWindowMessageW(L"ShellAjustesMudaram");
     static UINT restart = RegisterWindowMessageW(L"ShellReiniciar");    // reiniciar: sai sem abrir o Explorador e abre o Shell de novo
     if (m == restart && restart) {
@@ -1178,10 +959,10 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return TRUE;
         }
     }
-    if (m == reload && reload) {  // o Ajustes do Sistema gravou ajustes.txt
-        g_macKeys = shell::Setting(L"atalhos_mac", L"1") == L"1"; g_winHVoz = shell::Setting(L"atalho_win_h", L"ocultar") == L"voz"; g_seletorMac = shell::Setting(L"seletor_mac", L"1") != L"0";
-        g_spotAtalho = LeAtalhoSpot(); UpdateKeyboardRemap();
-        EnsureKeyThread(g_swapLeftModifiers || g_macSpaceKeys);
+    if (m == reload && reload) {  // o Spotlight Settings gravou ajustes.txt
+        ReloadShortcut(); UpdateKeyboardRemap();
+        g_volumeKeys = shell::Setting(L"volume_mac", L"1") == L"1";
+        EnsureKeyThread(g_spotMods != 0 || g_volumeKeys || g_swapLeftModifiers || g_macSpaceKeys);
         static int lastLiquid = -1;
         if (lastLiquid < 0) lastLiquid = liquid::Leopard() ? 3 : liquid::Golden() ? 2 : liquid::On();
         static int lastTheme = -1;  // 0 Sequoia, 1 Tahoe, 2 Golden Gate, 3 Leopard
@@ -1350,6 +1131,7 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         siri::Abrir();
         return 0;
     case WM_APP_SPOTLIGHT:
+        if (!SpotsOn()) return 0;
         if (launchpad::IsOpen()) launchpad::Toggle();
         shell::LiberaFrente();  // permite ao Spotlight vir para a frente e receber o teclado
         spotlight::Toggle();
@@ -1454,6 +1236,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     ctxmenu::Init(hi, nullptr);  // sem log: o menu gravava e esperava o disco na thread da interface (mesma trava do arquivo do Log)
     if (!ui::Init()) { Log(L"erro: Direct2D/DirectWrite"); return 1; }
     LoadSettings();
+    StartAjustesFileWatch();  // watch ajustes.txt para live reload externo
     migrar::Registro();  // caminhos com o nome velho (Sequoia) no registro do Windows (depois dos ajustes: grava um)
 
     simbolo::Dir() = shell::dir.substr(0, shell::dir.find_last_of(L'\\')) + L"\\icones\\simbolos";  // SF Symbols da barra de menus
@@ -1469,20 +1252,21 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     atualizacao::Start(g_msg);  // aviso de versão nova no GitHub (90 s depois e a cada 6 h)
     boot::Progress(0.2f);
 
-    // Cria apenas Spotlight e Dynamic Island
-    if (!spotlight::Create(hi) || !ilha::Create(hi)) { Log(L"erro criando as janelas"); Restore(); return 1; }
-    instalados::Start();  // programa instalado ou removido: o Spotlight rele os apps
-    indice::Start();  // índice de arquivos do Spotlight (thread de fundo)
-    brilho::Start();  // brilho da tela do notebook na Ilha (issue #39)
+    // Cria somente os recursos ligados nos ajustes; um não depende do outro.
+    bool spotOn = SpotsOn(), ilhaOn = IlhaOn();
+    if (spotOn && !spotlight::Create(hi)) Log(L"erro criando o Spotlight");
+    if (ilhaOn && !ilha::Create(hi)) Log(L"erro criando a Ilha Dinâmica");
+    if (spotOn) { instalados::Start(); indice::Start(); }  // apps instalados e índice de arquivos
+    if (ilhaOn) brilho::Start();  // brilho da tela do notebook na Ilha (issue #39)
     tray::Start(nullptr);  // ícones da bandeja (sem callback menubar)
     boot::Progress(0.7f);
 
     WM_SHELLHOOK = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(g_msg);
     // Alt+Space para Spotlight
-    g_spotAtalho = LeAtalhoSpot(); UpdateKeyboardRemap();
+    ReloadShortcut(); UpdateKeyboardRemap();
     g_volumeKeys = shell::Setting(L"volume_mac", L"1") == L"1";
-    EnsureKeyThread(g_spotAtalho || g_volumeKeys || g_swapLeftModifiers || g_macSpaceKeys);
+    EnsureKeyThread(g_spotMods != 0 || g_volumeKeys || g_swapLeftModifiers || g_macSpaceKeys);
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, OnWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
     jogo::GanchoPosicao(OnWinEvent, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);  // sai no modo jogo (jogo.cpp)
     SetTimer(g_msg, 1, 1000, nullptr);
@@ -1490,6 +1274,10 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     SetTimer(g_msg, 9, 3000, nullptr);  // pré-carregar o menu de contexto
     Log(L"pronto: Spotlight + Dynamic Island");
     boot::Done();
+    // "Iniciar em segundo plano" (iniciar_minimizado): o Spotlight já é um app de fundo. Desligado, a busca abre
+    // junto no login, para o usuário ver que ele começou. Só no login: em reinícios e reaberturas não abre nada.
+    if (spotOn && shell::Setting(L"iniciar_minimizado", L"1") == L"0" && !wcsstr(GetCommandLineW(), L"--depois-de "))
+        PostMessageW(g_msg, WM_APP_SPOTLIGHT, 0, 0);
 
     MSG msg;
     sentinela::Start(g_msg);  // interface parada 1 s ou mais: o shell.log diz onde (issue #32)
@@ -1521,7 +1309,7 @@ int shell::RodarNativo(HINSTANCE hi, const std::wstring& dirBin, const std::wstr
     ctxmenu::Init(hi, nullptr);  // sem log: o menu gravava e esperava o disco na thread da interface (mesma trava do arquivo do Log)
     if (!ui::Init()) { Log(L"erro: Direct2D/DirectWrite"); return 1; }
     LoadSettings();
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &g_origWork, 0);
+    StartAjustesFileWatch();  // watch ajustes.txt para live reload externo
 
     simbolo::Dir() = shell::dir.substr(0, shell::dir.find_last_of(L'\\')) + L"\\icones\\simbolos";
     simbolo::Preload();  // os SF Symbols numa thread: desenhar nunca espera o disco (simbolos.h)
@@ -1535,18 +1323,19 @@ int shell::RodarNativo(HINSTANCE hi, const std::wstring& dirBin, const std::wstr
     ChangeWindowMessageFilterEx(g_msg, RegisterWindowMessageW(L"WacOSMenuVidro"), MSGFLT_ALLOW, nullptr);
     atualizacao::Start(g_msg);  // aviso de versão nova no GitHub (90 s depois e a cada 6 h)
 
-    // Cria apenas Spotlight e Dynamic Island
-    if (!spotlight::Create(hi) || !ilha::Create(hi)) { Log(L"erro criando as janelas"); Restore(); return 1; }
-    instalados::Start();
-    indice::Start();
-    brilho::Start();
+    // Cria somente os recursos ligados nos ajustes; um não depende do outro.
+    bool spotOn = SpotsOn(), ilhaOn = IlhaOn();
+    if (spotOn && !spotlight::Create(hi)) Log(L"erro criando o Spotlight");
+    if (ilhaOn && !ilha::Create(hi)) Log(L"erro criando a Ilha Dinâmica");
+    if (spotOn) { instalados::Start(); indice::Start(); }
+    if (ilhaOn) brilho::Start();
     tray::Start(nullptr);  // nativo: ícones chegam por tray::DoExplorer
 
     WM_SHELLHOOK = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(g_msg);
-    g_spotAtalho = LeAtalhoSpot(); UpdateKeyboardRemap();
+    ReloadShortcut(); UpdateKeyboardRemap();
     g_volumeKeys = shell::Setting(L"volume_mac", L"1") == L"1";
-    EnsureKeyThread(g_spotAtalho || g_volumeKeys || g_swapLeftModifiers || g_macSpaceKeys);
+    EnsureKeyThread(g_spotMods != 0 || g_volumeKeys || g_swapLeftModifiers || g_macSpaceKeys);
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, OnWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
     jogo::GanchoPosicao(OnWinEvent, WINEVENT_OUTOFCONTEXT);  // sai no modo jogo (jogo.cpp)
     SetTimer(g_msg, 1, 1000, nullptr);

@@ -73,6 +73,7 @@ bool g_temp;
 POINT g_botaoEm;
 ULONGLONG g_fullChecado;   // quando a tela cheia foi conferida (ilha::SetFullscreen)
 bool g_fullPendente;
+bool g_fsApp;              // a janela da frente cobre o monitor principal (F11, YouTube, vídeo, jogo): some como na tela cheia exclusiva
 
 enum Style { S_NOTCH, S_ILHA, S_AVISO };
 enum Mode { M_HIDDEN, M_IDLE, M_MEDIA, M_TIMER, M_HUD, M_PEEK, M_OPEN };
@@ -1058,7 +1059,7 @@ bool FullOnPrimary();
 void Update() {
     if (!g_wnd) return;
     Mode m = Want();
-    // ia aparecer do nada: confere antes se não há algo em tela cheia (vídeo que entrou em tela cheia sem trocar de janela)
+    // ia aparecer do nada: confere antes se não há jogo exclusivo/apresentação (a tela cheia sem borda fica à mostra)
     if (m != M_HIDDEN && !g_shown && FullOnPrimary()) { g_full = true; Log(L"ilha: tela cheia, some"); m = M_HIDDEN; }
     double now = anim::Now();
     if (m != g_mode) {
@@ -1771,16 +1772,111 @@ D2D1_RECT_F ShapeRect() {
     return D2D1::RectF((WMAX - w) / 2, top, (WMAX + w) / 2, top + h);
 }
 
+// Cria uma região GDI que acompanha a forma desenhada (entalhe com orelhas côncavas ou pílula arredondada)
+// para que cliques fora da forma passem para a janela de baixo (apps em tela cheia sem borda).
+HRGN CreateShapeRegion(float sc) {
+    D2D1_RECT_F p = ShapeRect();
+    float rt = std::max(0.f, g_rt.x), rb = std::max(0.f, g_rb.x);
+    float m = Notch() && g_theme != TH_LEOPARD ? 1.f : 4.f;
+
+    // Expande um pouco para cobrir a sombra/borda (como no código original)
+    float left = (p.left - m) * sc;
+    float top = std::max(0.f, p.top - m) * sc;
+    float right = (p.right + m) * sc;
+    float bottom = (p.bottom + m) * sc;
+
+    if (Notch()) {
+        // Entalhe: retângulo com orelhas côncavas em cima (Bezier) e cantos redondos embaixo.
+        // Aproxima as curvas de Bezier com polígono (pontos suficientes para ficar suave).
+        const int SEGS = 16;  // segmentos por curva
+        std::vector<POINT> pts;
+        pts.reserve(4 * SEGS + 8);
+
+        float L = left, R = right, B = bottom, T = top;
+        float w = R - L;
+        rt = std::clamp(rt * sc, 0.f, w / 4);
+        rb = std::clamp(rb * sc, 0.f, std::min((B - T - rt), (w - 2 * rt) / 2));
+
+        // Canto superior esquerdo + orelha côncava (aproximada por segmentos de linha)
+        // Curva Bezier quadrática: início (L, T), controle (L+rt, T), fim (L+rt, T+rt)
+        pts.push_back({ (LONG)std::floor(L), (LONG)std::floor(T) });
+        for (int i = 1; i <= SEGS; ++i) {
+            float t = (float)i / SEGS;
+            float inv = 1.f - t;
+            // P0 = (L, T), P1 = (L+rt, T), P2 = (L+rt, T+rt)
+            float x = inv * inv * L + 2 * inv * t * (L + rt) + t * t * (L + rt);
+            float y = inv * inv * T + 2 * inv * t * T + t * t * (T + rt);
+            pts.push_back({ (LONG)std::floor(x), (LONG)std::floor(y) });
+        }
+
+        // Lado esquerdo reto
+        pts.push_back({ (LONG)std::floor(L + rt), (LONG)std::floor(B - rb) });
+
+        // Canto inferior esquerdo arredondado (quadrante)
+        for (int i = 1; i <= SEGS; ++i) {
+            float ang = 3.14159265f * (0.5f + 0.5f * (float)i / SEGS);  // 90° a 180°
+            float x = L + rt + rb + rb * std::cos(ang);
+            float y = B - rb + rb * std::sin(ang);
+            pts.push_back({ (LONG)std::floor(x), (LONG)std::floor(y) });
+        }
+
+        // Base (baixo) - vai da esquerda para a direita
+        pts.push_back({ (LONG)std::floor(R - rt - rb), (LONG)std::floor(B) });
+
+        // Canto inferior direito arredondado
+        for (int i = 1; i <= SEGS; ++i) {
+            float ang = 3.14159265f * (0.0f + 0.5f * (float)i / SEGS);  // 0° a 90°
+            float x = R - rt - rb + rb * std::cos(ang);
+            float y = B - rb + rb * std::sin(ang);
+            pts.push_back({ (LONG)std::floor(x), (LONG)std::floor(y) });
+        }
+
+        // Lado direito reto
+        pts.push_back({ (LONG)std::floor(R - rt), (LONG)std::floor(T + rt) });
+
+        // Orelha côncava direita (Bezier: controle (R-rt, T), fim (R, T))
+        for (int i = 1; i <= SEGS; ++i) {
+            float t = (float)i / SEGS;
+            float inv = 1.f - t;
+            float x = inv * inv * (R - rt) + 2 * inv * t * (R - rt) + t * t * R;
+            float y = inv * inv * (T + rt) + 2 * inv * t * T + t * t * T;
+            pts.push_back({ (LONG)std::floor(x), (LONG)std::floor(y) });
+        }
+
+        // Fecha no topo-direito
+        pts.push_back({ (LONG)std::ceil(R), (LONG)std::floor(T) });
+
+        return CreatePolygonRgn(pts.data(), (int)pts.size(), ALTERNATE);
+    } else {
+        // Pílula / cartão: retângulo arredondado
+        float rad = std::min({ rb * sc, (bottom - top) / 2, (right - left) / 2 });
+        LONG l = (LONG)std::floor(left);
+        LONG t = (LONG)std::floor(top);
+        LONG r = (LONG)std::ceil(right);
+        LONG b = (LONG)std::ceil(bottom);
+        LONG radL = (LONG)std::ceil(rad);
+        return CreateRoundRectRgn(l, t, r, b, radL * 2, radL * 2);
+    }
+}
+
 void SetRegion() {
     float sc = Sc();
     D2D1_RECT_F p = ShapeRect();
     float m = Notch() && g_theme != TH_LEOPARD ? 1.f : 4.f;
-    RECT r{ (LONG)std::floor((p.left - m) * sc), (LONG)std::floor(std::max(0.f, p.top - m) * sc), (LONG)std::ceil((p.right + m) * sc), (LONG)std::ceil((p.bottom + m) * sc) };
-    if (g_a.x < 0.05f && g_a.t == 0) r = { 0, 0, 0, 0 };  // sumindo: o clique já passa
-    if (EqualRect(&r, &g_rgn)) return;
-    g_rgn = r;
-    SetWindowRgn(g_wnd, CreateRectRgn(r.left, r.top, r.right, r.bottom), FALSE);
-    if (g_back) SetWindowRgn(g_back, CreateRectRgn(r.left, r.top, r.right, r.bottom), FALSE);
+    RECT bounds{ (LONG)std::floor((p.left - m) * sc), (LONG)std::floor(std::max(0.f, p.top - m) * sc), (LONG)std::ceil((p.right + m) * sc), (LONG)std::ceil((p.bottom + m) * sc) };
+
+    if (g_a.x < 0.05f && g_a.t == 0) {
+        bounds = { 0, 0, 0, 0 };  // sumindo: o clique já passa
+    }
+    if (EqualRect(&bounds, &g_rgn)) return;
+    g_rgn = bounds;
+
+    HRGN rgn = CreateShapeRegion(sc);
+    SetWindowRgn(g_wnd, rgn, FALSE);
+    if (g_back) {
+        HRGN rgnBack = CreateShapeRegion(sc);
+        SetWindowRgn(g_back, rgnBack, FALSE);
+    }
 }
 
 void Paint() {
@@ -2188,7 +2284,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return TRUE;
     case WM_TIMER:
         switch (w) {
-        case TM_FULL: KillTimer(h, TM_FULL); g_fullPendente = false; g_fullChecado = 0; ilha::SetFullscreen(bloqueio::Active()); break;
+        case TM_FULL: KillTimer(h, TM_FULL); g_fullPendente = false; g_fullChecado = 0; ilha::SetFullscreen(bloqueio::Active(), g_fsApp); break;
         case TM_CLIP: KillTimer(h, TM_CLIP); ReadClipboard(); if (g_mode == M_OPEN && g_tab == TAB_CLIP && !g_running) Paint(); break;
         case TM_EQ: StepBars(); if (!g_running) Paint(); UpdateTimers(); break;
         case TM_HOVER: KillTimer(h, TM_HOVER); if (g_hoverIn && g_mode != M_OPEN && g_mode != M_PEEK) { if (g_mode == M_TIMER) g_tab = TAB_TIMER; g_openOn = true; Update(); } break;
@@ -2414,7 +2510,7 @@ bool ilha::Create(HINSTANCE hi) {
 void ilha::Reload() {
     if (!g_wnd) return;
     bool was = g_on;
-    g_on = shell::Setting(L"ilha", L"0") == L"1";
+    g_on = shell::Setting(L"ilha", L"1") == L"1";
     std::wstring st = shell::Setting(L"ilha_estilo", L"notch");
     Style ns = st == L"ilha" ? S_ILHA : st == L"notificacao" ? S_AVISO : S_NOTCH;
     g_notesOn = shell::Setting(L"ilha_notificacoes", L"1") != L"0";
@@ -2464,38 +2560,14 @@ void ilha::Reload() {
 }
 
 namespace {
-// Tela cheia no monitor principal: jogo em Direct3D exclusivo ou apresentação (estado do Windows), ou a janela mais de
-// cima daquele monitor cobrindo a tela inteira (app em tela cheia, vídeo em tela cheia do navegador ou do player), mesmo
-// que ela não seja a janela da frente. Pula as nossas janelas, as escondidas/"cloaked", as transparentes ao clique e os
-// avisos pequenos (dicas, OSD de volume) que passam por cima do vídeo.
+// Tela cheia exclusiva (jogo em Direct3D, apresentação) no monitor principal. A tela cheia sem borda (F11, YouTube,
+// vídeo, jogo em janela) é avisada pelo main.cpp (ilha::SetFullscreen com appFullscreen = true), porque o Windows
+// aceita a Ilha por cima dela: uma janela "sempre no topo" sobre o app tira ele da tela cheia e prende a barra do
+// Windows à mostra (17/11/2026, Fortnite; a mesma coisa com F11 e vídeo).
 bool FullOnPrimary() {
     QUERY_USER_NOTIFICATION_STATE q{};
-    if (SUCCEEDED(SHQueryUserNotificationState(&q)) && (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE)) return true;
-    MONITORINFO mi{ sizeof(mi) };
-    if (!GetMonitorInfoW(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &mi)) return false;
-    const RECT& m = mi.rcMonitor;
-    const LONG monArea = (m.right - m.left) * (m.bottom - m.top);
-    for (HWND h = GetTopWindow(nullptr); h; h = GetWindow(h, GW_HWNDNEXT)) {
-        if (!IsWindowVisible(h) || IsIconic(h) || shell::Nossa(h)) continue;
-        BOOL cloaked = FALSE;
-        if (SUCCEEDED(DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) continue;
-        LONG ex = GetWindowLongW(h, GWL_EXSTYLE), st = GetWindowLongW(h, GWL_STYLE);
-        if (ex & WS_EX_TRANSPARENT) continue;  // sobreposições que não pegam clique (Discord, NVIDIA...)
-        // sobreposições que nunca ganham o foco: a "NVIDIA GeForce Overlay" (CEF-OSC-WIDGET) fica do tamanho da tela,
-        // invisível, por cima da mesa o tempo todo; um app/vídeo em tela cheia de verdade é uma janela que se ativa
-        if ((ex & WS_EX_NOACTIVATE) || ((ex & WS_EX_TOOLWINDOW) && (ex & WS_EX_LAYERED))) continue;
-        RECT r, x;
-        if (!GetWindowRect(h, &r) || !IntersectRect(&x, &r, &m)) continue;
-        wchar_t cls[64] = {}; GetClassNameW(h, cls, 64);
-        if (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd")) continue;
-        if (mesa::IsDeskClass(cls)) return false;  // chegou na mesa: nada em tela cheia
-        bool covers = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
-        if (covers) return !(IsZoomed(h) && (st & WS_CAPTION) == WS_CAPTION);  // maximizada com barra de título não é tela cheia
-        LONG area = (x.right - x.left) * (x.bottom - x.top);
-        if (area < monArea / 4) continue;  // aviso pequeno por cima (dica, OSD, notificação)
-        return false;  // uma janela normal na frente: quem está em tela cheia (se houver) ficou atrás
-    }
-    return false;
+    return SUCCEEDED(SHQueryUserNotificationState(&q)) &&
+           (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE);
 }
 
 void ApplyFull(bool on) {
@@ -2527,16 +2599,17 @@ void ApplyFull(bool on) {
 // todas as janelas) rodava a cada quadro do arraste, na thread da interface, até com a Ilha desligada (23/11/2026: era o
 // maior gasto do Shell com uma janela se mexendo). Agora: nada com a Ilha desligada; ligada, no máximo a cada 250 ms, com
 // uma última conferência 250 ms depois do último movimento (a tela cheia nunca fica sem ser vista).
-void ilha::SetFullscreen(bool locked) {
-    if (locked) { ApplyFull(true); return; }
+void ilha::SetFullscreen(bool locked, bool appFullscreen) {
+    if (locked) { g_fsApp = false; ApplyFull(true); return; }
     if (!g_wnd || !g_on) return;
+    g_fsApp = appFullscreen;
     ULONGLONG agora = GetTickCount64();
     if (agora - g_fullChecado < 250) {
         if (!g_fullPendente) { g_fullPendente = true; SetTimer(g_wnd, TM_FULL, 250, nullptr); }
         return;
     }
     g_fullChecado = agora;
-    ApplyFull(FullOnPrimary());
+    ApplyFull(g_fsApp || FullOnPrimary());
 }
 
 bool ilha::Notificacao(const std::wstring& app, const std::wstring& title, const std::wstring& body,
@@ -2601,12 +2674,8 @@ std::wstring ilha::LetraTexto() {
 }
 
 int ilha::ReservedOn(HMONITOR mon) {
-    if (!g_on || !g_wnd) return 0;
-    // The Island reserves space at the top of the primary monitor only
-    HMONITOR primary = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
-    if (mon != primary) return 0;
-    UINT dx = 96, dy = 96;
-    // MDT_EFFECTIVE_DPI = 0
-    if (FAILED(GetDpiForMonitor(mon, (MONITOR_DPI_TYPE)0, &dx, &dy))) dx = GetDpiForSystem();
-    return (int)std::lround(g_barPt * dx / 96.f);
+    // A Ilha é uma sobreposição (WS_EX_TOPMOST, fora do layout): não reserva espaço na área de trabalho. Reservar
+    // aqui tirava a tela cheia dos apps (sobrava a faixa do papel de parede no topo) e brigava com a barra do Windows.
+    (void)mon;
+    return 0;
 }

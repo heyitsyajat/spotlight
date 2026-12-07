@@ -1,6 +1,7 @@
 ﻿// As páginas do Ajustes do Sistema, na ordem e com os nomes do macOS Sequoia (pt-BR). Cada uma
 // mostra e muda o equivalente do Windows; o que não tem como ser feito aqui abre a página do Windows.
 #include "ajustes.h"
+#include "../comum/atalho.h"  // atalho global do Spotlight (Shell e Ajustes leem o mesmo)
 #include "../comum/fonte_cjk.h" // a reserva para coreano, japonês e chinês
 #include <set>
 #include <mutex>
@@ -344,7 +345,7 @@ Page Energia() {
     // Modo Jogo do Mac (shell\jogo.cpp): jogo na frente → o Shell desliga o que mais pesa até o jogo fechar
     p.groups.push_back(G({ Toggle(L"Modo Jogo", [] { return Setting(L"modo_jogo", L"1") != L"0"; },
                                   [](bool v) { SetSetting(L"modo_jogo", v ? L"1" : L"0"); },
-                                  L"Quando um jogo vem para a frente, o WacOS desliga o vidro real, os efeitos que acompanham o mouse e os Cantos Ativos e passa a usar menos processador, até o jogo fechar. Jogos que não forem reconhecidos podem ser postos em jogos.txt, na pasta de ajustes.") }));
+                                  L"Quando um jogo vem para a frente, o Spotlight desliga o vidro real, os efeitos que acompanham o mouse e os Cantos Ativos e passa a usar menos processador, até o jogo fechar. Jogos que não forem reconhecidos podem ser postos em jogos.txt, na pasta de ajustes.") }));
     p.groups.push_back(Plain(Buttons({ { L"Opções de Energia…", [] { OpenUri(L"ms-settings:powersleep"); } } })));
     return p;
 }
@@ -424,7 +425,7 @@ Page Armazenamento() {
 
 namespace {
 
-// ---- Atualização do WacOS pelo GitHub (tools\atualizar-github.ps1). Ao abrir a página o Ajustes confere sozinho,
+// ---- Atualização do Spotlight pelo GitHub (tools\atualizar-github.ps1). Ao abrir a página o Ajustes confere sozinho,
 // numa thread, a versão instalada (bin\versao.txt), a mais nova publicada e os commits que faltam; o botão só
 // aparece quando há o que instalar e roda o mesmo script, que baixa e troca só o que mudou.
 static std::wstring BinDir();
@@ -481,10 +482,10 @@ Page Atualizacao() {
     rows.push_back(Value(L"Versão instalada", u.atual.empty() ? (u.state == 2 ? Tr(L"desconhecida") : Tr(L"Procurando…")) : u.atual));
     rows.push_back(Value(L"Versão mais nova", u.state == 1 ? Tr(L"Procurando…") : !u.erro.empty() ? u.erro : u.novo + (u.data.empty() ? L"" : L" (" + u.data + L")")));
     if (tem) {
-        std::wstring label = u.faltam.empty() ? Tr(L"Há uma versão nova do WacOS.")
+        std::wstring label = u.faltam.empty() ? Tr(L"Há uma versão nova do Spotlight.")
                            : std::to_wstring(u.faltam.size()) + (u.faltam.size() == 1 ? Tr(L" mudança para instalar.") : Tr(L" mudanças para instalar."));
         rows.push_back(Button(label, L"Atualizar Agora", [] {
-            // o instalador do WacOS (WacOSSetup.exe, na pasta da instalação): baixa, confere e instala, com janela própria
+            // o instalador do Spotlight (WacOSSetup.exe, na pasta da instalação): baixa, confere e instala, com janela própria
             std::wstring setup = BinDir().substr(0, BinDir().find_last_of(L'\\')) + L"\\WacOSSetup.exe";
             if (GetFileAttributesW(setup.c_str()) != INVALID_FILE_ATTRIBUTES) {
                 ShellExecuteW(nullptr, L"open", setup.c_str(), L"--atualizar", nullptr, SW_SHOWNORMAL);
@@ -494,15 +495,15 @@ Page Atualizacao() {
             STARTUPINFOW si{ sizeof(si) }; PROCESS_INFORMATION pi{};
             if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
         }));
-    } else if (u.state == 2 && u.erro.empty()) rows.push_back(Note(Tr(L"O WacOS está atualizado.")));
+    } else if (u.state == 2 && u.erro.empty()) rows.push_back(Note(Tr(L"O Spotlight está atualizado.")));
     rows.push_back(Button(L"Confere de novo no GitHub.", L"Procurar Atualizações", [] { { std::lock_guard<std::mutex> lk(g_updMu); g_upd.state = 0; } aj::Rebuild(); }));
-    p.groups.push_back(G(rows, L"WacOS"));
+    p.groups.push_back(G(rows, L"Spotlight"));
     p.groups.push_back(G({ Toggle(L"Avisar quando houver atualização", [] { return Setting(L"avisar_atualizacao", L"1") != L"0"; },
                                   [](bool v) { SetSetting(L"avisar_atualizacao", v ? L"1" : L"0"); },
-                                  L"O WacOS confere o GitHub ao entrar e a cada 6 horas e mostra uma notificação quando sai uma versão nova."),
+                                  L"O Spotlight confere o GitHub ao entrar e a cada 6 horas e mostra uma notificação quando sai uma versão nova."),
                            Toggle(L"Instalar atualizações automaticamente", [] { return Setting(L"atualizacao_automatica", L"0") != L"0"; },
                                   [](bool v) { SetSetting(L"atualizacao_automatica", v ? L"1" : L"0"); },
-                                  L"Quando sai uma versão nova no GitHub, o WacOS baixa e instala sozinho, mantendo seus ajustes. Ele fecha e abre de novo para aplicar.") }));
+                                  L"Quando sai uma versão nova no GitHub, o Spotlight baixa e instala sozinho, mantendo seus ajustes. Ele fecha e abre de novo para aplicar.") }));
     if (tem && !u.faltam.empty()) {
         std::vector<Row> ch;
         for (size_t k = 0; k < u.faltam.size() && k < 15; k++) ch.push_back(Note(L"• " + u.faltam[k]));
@@ -547,7 +548,7 @@ Page DataHora() {
     return p;
 }
 
-// ================= O próprio WacOS (Geral): abrir ao entrar no Windows, pastas no Finder, desligar
+// ================= O próprio Spotlight (Geral): abrir ao entrar no Windows, pastas no Finder, desligar
 // A tarefa agendada "WacOS" (a mesma do instalador e do docs\iniciar-com-windows.ps1) abre o Shell no login.
 static std::wstring BinDir() {
     wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -563,10 +564,18 @@ static DWORD RunHidden(std::wstring cmd, DWORD waitMs = 15000) {
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     return code;
 }
-static bool ShellAutoStart() { return RunHidden(L"schtasks.exe /Query /TN WacOS", 5000) == 0; }
-// A chave "Abrir ao entrar no Windows" lia o estado rodando o schtasks.exe A CADA DESENHO da linha (13-33 ms por
-// processo, medido em 20/11/2026): rolar a página Geral até o fim, onde ela fica, travava a rolagem (cada quadro
-// esperava um processo). Agora o estado é lido uma vez, numa thread, e guardado; o clique muda o guardado na hora.
+// Um mecanismo só: HKCU\...\CurrentVersion\Run, valor "Spotlight". A tarefa agendada que o instalador antigo
+// criava (WacOS) e o atalho na pasta Inicializar (WacOS.lnk/Spotlight.lnk) são apagados, para não sobrar um segundo
+// caminho que abriria o Shell duas vezes no login (ou que ficaria ligado depois de desligar aqui).
+static const wchar_t* RUN_K = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+static const wchar_t* RUN_V = L"Spotlight";
+static bool ShellAutoStart() {
+    wchar_t b[1024]; DWORD cb = sizeof(b);
+    if (RegGetValueW(HKEY_CURRENT_USER, RUN_K, RUN_V, RRF_RT_REG_SZ, nullptr, b, &cb) != ERROR_SUCCESS) return false;
+    return b[0] != 0;
+}
+// A chave "Iniciar com o Windows" lia o estado rodando um processo A CADA DESENHO da linha; agora o estado é lido
+// uma vez, numa thread, e guardado; o clique muda o guardado na hora.
 static std::atomic<int> g_autoStart{ -1 };  // -1 não lido, -2 lendo, 0/1
 static bool ShellAutoStartCached() {
     int v = g_autoStart.load();
@@ -579,31 +588,29 @@ static void SetShellAutoStartAsync(bool on) {
     g_autoStart = on ? 1 : 0;
     std::thread([on] { SetShellAutoStart(on); g_autoStart = ShellAutoStart() ? 1 : 0; aj::Rebuild(); }).detach();
 }
-static void SetShellAutoStart(bool on) {
-    if (!on) { RunHidden(L"schtasks.exe /Delete /TN WacOS /F"); return; }
-    // texto entre aspas simples do PowerShell: a aspa simples dobra (pasta de um usuário como O'Brien)
-    auto lit = [](std::wstring s) { for (size_t i = 0; (i = s.find(L'\'', i)) != std::wstring::npos; i += 2) s.insert(i, 1, L'\''); return L"'" + s + L"'"; };
-    std::wstring exe = BinDir() + L"\\WacOSShell.exe";
-    // ao fazer logon, só para este usuário, sem administrador (o schtasks /SC ONLOGON pediria administrador)
-    std::wstring ps = L"$u = $env:USERDOMAIN + '\\' + $env:USERNAME; Register-ScheduledTask -TaskName WacOS -Force "
-                      L"-Action (New-ScheduledTaskAction -Execute " + lit(exe) + L" -WorkingDirectory " + lit(BinDir()) + L") "
-                      L"-Trigger (New-ScheduledTaskTrigger -AtLogOn -User $u) "
-                      L"-Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4 -MultipleInstances IgnoreNew) "
-                      L"-Principal (New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Limited) | Out-Null";
-    // O comando vai codificado (-EncodedCommand: UTF-16 em base64), sem aspas na linha de comando. Antes ia em
-    // -Command "...", e as aspas duplas de dentro ($u="...") fechavam o argumento no meio: erro de sintaxe, a tarefa
-    // nunca era criada e "Abrir ao entrar no Windows" voltava a desligado sem aviso (PR #17 apontou, 21/11/2026).
-    static const char* B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string bytes;
-    for (wchar_t c : ps) { bytes += (char)(c & 0xFF); bytes += (char)((c >> 8) & 0xFF); }
-    std::wstring enc;
-    for (size_t i = 0; i < bytes.size(); i += 3) {
-        unsigned v = (unsigned char)bytes[i] << 16 | (i + 1 < bytes.size() ? (unsigned char)bytes[i + 1] << 8 : 0) | (i + 2 < bytes.size() ? (unsigned char)bytes[i + 2] : 0);
-        enc += (wchar_t)B64[(v >> 18) & 63]; enc += (wchar_t)B64[(v >> 12) & 63];
-        enc += i + 1 < bytes.size() ? (wchar_t)B64[(v >> 6) & 63] : L'=';
-        enc += i + 2 < bytes.size() ? (wchar_t)B64[v & 63] : L'=';
+static void LimpaInicializacaoAntiga() {
+    RunHidden(L"schtasks.exe /Delete /TN WacOS /F", 5000);
+    PWSTR p = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Startup, 0, nullptr, &p))) {
+        std::wstring d = p;
+        CoTaskMemFree(p);
+        DeleteFileW((d + L"\\WacOS.lnk").c_str());
+        DeleteFileW((d + L"\\Spotlight.lnk").c_str());
     }
-    RunHidden(L"powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand " + enc, 30000);
+}
+static void SetShellAutoStart(bool on) {
+    HKEY k = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, RUN_K, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &k, nullptr) == ERROR_SUCCESS) {
+        if (on) {
+            std::wstring exe = BinDir() + L"\\WacOSShell.exe";
+            std::wstring v = L"\"" + exe + L"\"";
+            RegSetKeyValueW(k, nullptr, RUN_V, REG_SZ, v.c_str(), (DWORD)(v.size() + 1) * 2);
+        } else {
+            RegDeleteKeyValueW(k, nullptr, RUN_V);
+        }
+        RegCloseKey(k);
+    }
+    LimpaInicializacaoAntiga();
 }
 // "Abrir no lugar da área de trabalho do Windows" (issue #39): o WacOSShell vira o shell do Windows deste usuário
 // (HKCU\...\Winlogon, valor Shell). Ele abre logo no login, no lugar em que o Explorador abriria, e o Shell põe o Explorador
@@ -629,9 +636,9 @@ static void SetShellDoWindows(bool on) {
     std::wstring exe = BinDir() + L"\\WacOSShell.exe";
     if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     int r = MessageBoxW(GetActiveWindow(),
-        Tr(L"No próximo login, o WacOS abre no lugar da área de trabalho do Windows, antes do Explorador, sem a tela do Windows "
+        Tr(L"No próximo login, o Spotlight abre no lugar da área de trabalho do Windows, antes do Explorador, sem a tela do Windows "
            L"aparecer antes. O Explorador continua rodando no fundo.\n\nSe algo der errado, aperte Ctrl+Alt+Shift+F11 para voltar ao "
-           L"Explorador, ou desligue esta opção. Desinstalar o WacOS também desfaz isso."),
+           L"Explorador, ou desligue esta opção. Desinstalar o Spotlight também desfaz isso."),
         Tr(L"Abrir no lugar da área de trabalho do Windows?"), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
     if (r != IDOK) return;
     if (!ShellDoWindows()) {  // o que estava antes (vazio = o do Windows)
@@ -644,10 +651,10 @@ static void SetShellDoWindows(bool on) {
 }
 static void TurnShellOff() {
     int r = MessageBoxW(GetActiveWindow(),
-        Tr(L"O WacOS vai fechar agora e não vai mais abrir ao entrar no Windows. A barra de tarefas e o "
+        Tr(L"O Spotlight vai fechar agora e não vai mais abrir ao entrar no Windows. A barra de tarefas e o "
            L"Explorador do Windows voltam como antes, e as pastas voltam a abrir no Explorador.\n\n"
-           L"Para usar de novo: abra \"WacOS\" no Menu Iniciar."),
-        Tr(L"Desligar o WacOS?"), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
+           L"Para usar de novo: abra \"Spotlight\" no Menu Iniciar."),
+        Tr(L"Desligar o Spotlight?"), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
     if (r != IDOK) return;
     SetShellAutoStart(false);
     g_autoStart = 0;
@@ -685,7 +692,7 @@ Page Geral() {
     p.groups.push_back(G({ Link(L"Armazenamento", [] { Push(L"Armazenamento", Armazenamento); }, 0xEDA2, C_GRAY) }));
     p.groups.push_back(G({ Uri(L"Compartilhamento por Proximidade", L"ms-settings:crossdevice", 0xE72D, C_BLUE),
                            Link(L"Itens de Início", [] { Push(L"Itens de Início", Inicio); }, 0xE8FD, C_GRAY) }));
-    // Idioma do WacOS (idioma=<código> no ajustes.txt, idioma.h): o Shell troca na hora; este app também;
+    // Idioma do Spotlight (idioma=<código> no ajustes.txt, idioma.h): o Shell troca na hora; este app também;
     // os outros apps abertos leem o idioma ao abrir. Cada idioma aparece com o nome na própria língua.
     std::vector<std::wstring> langs;
     for (int l : idioma::kMenuOrder) langs.push_back(idioma::kInfo[l].native);
@@ -703,7 +710,7 @@ Page Geral() {
                      });
     lang.icon = 0xE774; lang.iconColor = C_BLUE;
     p.groups.push_back(G({ lang, Note(L"O Shell muda na hora. Os apps abertos (Finder, Notas, Terminal…) mudam ao serem reabertos.") },
-                         L"Idioma do WacOS"));
+                         L"Idioma do Spotlight"));
     p.groups.push_back(G({ Uri(L"Idioma e Região", L"ms-settings:regionlanguage", 0xE774, C_BLUE),
                            Link(L"Data e Hora", [] { Push(L"Data e Hora", DataHora); }, 0xE787, C_BLUE) }));
     p.groups.push_back(G({ Uri(L"Compartilhamento", L"ms-settings:sharedexperiences", 0xE72D, C_GRAY),
@@ -718,7 +725,7 @@ Page Geral() {
                                   }, L"Downloads do navegador, \"Mostrar na pasta\" e o Win+E também"),
                            // Só o Dock e a barra de menus (modo=dock, shell::SoDock): o resto fica com o Windows. Pastas voltam ao
                            // Explorador (o "Abrir pastas no Finder" de antes é guardado e volta no modo completo). Reinicia o Shell.
-                           Popup(L"Modo do WacOS", { L"Completo", L"Só o Dock e a barra de menus" },
+                           Popup(L"Modo do Spotlight", { L"Completo", L"Só o Dock e a barra de menus" },
                                  [] { return Setting(L"modo", L"completo") == L"dock" ? 1 : 0; },
                                  [](int i) {
                                      bool dock = i == 1;
@@ -738,15 +745,15 @@ Page Geral() {
                                      if (sh) PostMessageW(sh, msg, 0, 0);
                                  }),
                            // reinicia só o Shell (barra, Dock, mesa, vidro): o mesmo do "ShellReiniciar" que a atualização usa
-                           Button(L"Reiniciar o WacOS", L"Reiniciar", [] {
+                           Button(L"Reiniciar o Spotlight", L"Reiniciar", [] {
                                static UINT msg = RegisterWindowMessageW(L"ShellReiniciar");
                                HWND sh = FindWindowExW(HWND_MESSAGE, nullptr, L"ShellMensagens", nullptr);
                                if (!sh) sh = FindWindowW(L"ShellMensagens", nullptr);
                                if (sh) PostMessageW(sh, msg, 0, 0);
                                else ShellExecuteW(nullptr, L"open", (BinDir() + L"\\WacOSShell.exe").c_str(), nullptr, nullptr, SW_SHOWNORMAL);  // o Shell não está rodando: abre
                            }, L"Fecha e abre de novo a barra de menus, o Dock, a mesa e o vidro, sem sair do Windows. Os seus apps continuam abertos."),
-                           Button(L"Parar de usar o WacOS", L"Desligar…", [] { TurnShellOff(); },
-                                  L"Fecha o Shell e devolve a barra de tarefas e o Explorador do Windows") }, L"WacOS",
+                           Button(L"Parar de usar o Spotlight", L"Desligar…", [] { TurnShellOff(); },
+                                  L"Fecha o Shell e devolve a barra de tarefas e o Explorador do Windows") }, L"Spotlight",
                          L"Só o Dock e a barra de menus: a área de trabalho, as pastas, o Alt+Tab, a tecla Windows, a captura de tela e as barras de título ficam com o Windows."));
     return p;
 }
@@ -1038,7 +1045,7 @@ static void GGAplicaRealce(int i) {
 }
 
 // "Usar o Aurora": o da coleção de papéis de parede do usuário (Imagens\Wallpapers macOS\Leopard) ou, sem ela, o que
-// vem com o WacOS (icones\leopard\aurora.jpg). Antes só procurava na pasta Imagens do perfil: em quem não tinha a
+// vem com o Spotlight (icones\leopard\aurora.jpg). Antes só procurava na pasta Imagens do perfil: em quem não tinha a
 // coleção o botão não fazia nada (21/11/2026).
 static void UsarAurora() {
     const wchar_t* nome = L"\\Wallpapers macOS\\Leopard\\os-x-leopard-aurora-5120x3200-24048.jpg";
@@ -1343,7 +1350,7 @@ Page AparenciaGolden() {
     folder.dot = [](int i) { return i <= 0 ? Accent() : GGRgb(GG_PASTAS[std::clamp(i - 1, 0, 8)]); };
     p.groups.push_back(G({ icons, folder }));
 
-    // ---- Janelas (barras de rolagem), Transparência e Efeitos e o tema do WacOS
+    // ---- Janelas (barras de rolagem), Transparência e Efeitos e o tema do Spotlight
     p.groups.push_back(G({ Popup(L"Mostrar barras de rolagem", { L"Ao rolar", L"Sempre" },
                                  [] { DWORD v = 1, cb = sizeof(v); RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\Accessibility", L"DynamicScrollbars", RRF_RT_REG_DWORD, nullptr, &v, &cb); return v ? 0 : 1; },
                                  [](int i) {
@@ -1353,7 +1360,7 @@ Page AparenciaGolden() {
                                  }) }, L"Janelas"));
     p.groups.push_back(G({ Link(L"Transparência e Efeitos", [] { Push(L"Transparência e Efeitos", TransparenciaEfeitos); }, 0xE790, C_BLUE) }));
     Row tema = TemaRow();
-    tema.label = L"Estilo do WacOS";
+    tema.label = L"Estilo do Spotlight";
     if (Setting(L"leopard", L"0") == L"1" && Setting(L"liquid_glass", L"0") != L"1") {
         // Leopard: o Aurora (o papel de parede padrão do 10.5) só como sugestão; trocar de tema nunca muda o papel de
         // parede do usuário (pedido dele), quem troca é este botão
@@ -1365,7 +1372,7 @@ Page AparenciaGolden() {
 
 // ================= Aparência no Mac OS X Leopard
 // O painel "Aparência" das Preferências do Sistema do 10.5: Aparência (Azul / Grafite: botões, menus e janelas), Cor
-// de realce (a seleção do texto), barras de rolagem, a barra de menus translúcida (10.5.2) e o tema do WacOS.
+// de realce (a seleção do texto), barras de rolagem, a barra de menus translúcida (10.5.2) e o tema do Spotlight.
 Page AparenciaLeopard() {
     Page p;
     p.groups.push_back(G({
@@ -1387,7 +1394,7 @@ Page AparenciaLeopard() {
                [](bool v) { SetSetting(L"barra_translucida", v ? L"1" : L"0"); Rebuild(); }),
     }));
     Row tema = TemaRow();
-    tema.label = L"Estilo do WacOS";
+    tema.label = L"Estilo do Spotlight";
     Row aurora = Button(L"Papel de parede do Leopard", L"Usar o Aurora", UsarAurora, L"Aurora, o papel de parede original do Mac OS X Leopard. Trocar de tema não muda o seu papel de parede.");
     p.groups.push_back(G({ tema, aurora }));
     return p;
@@ -1504,7 +1511,7 @@ Page TransparenciaEfeitos() {
     });
     redo.enabled = liquid && !reduce;
     // issues #138 e #140: "Efeitos de transparência" do Windows desligado deixa o desfoque do Windows sólido, e com ele o
-    // vidro fosco do WacOS (Dock, barra, notificações, segundo monitor). Diz isso aqui e liga com um clique.
+    // vidro fosco do Spotlight (Dock, barra, notificações, segundo monitor). Diz isso aqui e liga com um clique.
     {
         DWORD v = 1, n = sizeof(v);
         bool semTransp = RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
@@ -1609,7 +1616,7 @@ static void SiriBuscaModelos(int prov) {
                 std::wstring atual = Setting(L"siri_modelo", L"");
                 if (_wtoi(Setting(L"siri_provedor", L"0").c_str()) == prov && std::find(l.begin(), l.end(), atual) == l.end()) SetSetting(L"siri_modelo", l[0]);
                 g_siriErro.clear();
-            } else g_siriErro = Tr(erro);  // "sem chave" / "sem conexão" (siri.h) no idioma do WacOS
+            } else g_siriErro = Tr(erro);  // "sem chave" / "sem conexão" (siri.h) no idioma do Spotlight
             g_siriBuscando = 0;
             aj::Rebuild();
         });
@@ -1826,9 +1833,9 @@ Page IlhaDinamica() {
     // Ilha Dinâmica (src/shell/ilha.cpp): desligada por padrão; as outras opções só valem com ela ligada
     auto on = [](const wchar_t* k, const wchar_t* d) { std::wstring kk = k, dd = d; return std::function<bool()>([kk, dd] { return Setting(kk.c_str(), dd.c_str()) == L"1"; }); };
     auto set = [](const wchar_t* k) { std::wstring kk = k; return std::function<void(bool)>([kk](bool v) { SetSetting(kk.c_str(), v ? L"1" : L"0"); Rebuild(); }); };
-    std::vector<Row> ilha = { Toggle(L"Ilha Dinâmica", on(L"ilha", L"0"), set(L"ilha"),
+    std::vector<Row> ilha = { Toggle(L"Ilha Dinâmica", on(L"ilha", L"1"), set(L"ilha"),
                                      L"Mostra no topo da tela a música tocando, timers, notificações, downloads, o volume e uma estante de arquivos. Passe o ponteiro sobre ela para abrir.") };
-    if (Setting(L"ilha", L"0") == L"1") {
+    if (Setting(L"ilha", L"1") == L"1") {
         // estilo: notch (entalhe grudado no topo), ilha (pílula sempre na barra) ou só quando acontece algo
         Row est = Popup(L"Estilo", { L"Notch", L"Ilha", L"Só quando houver algo" },
                         [] { std::wstring v = Setting(L"ilha_estilo", L"notch"); return v == L"ilha" ? 1 : v == L"notificacao" ? 2 : 0; },
@@ -1841,11 +1848,11 @@ Page IlhaDinamica() {
                               L"Um aviso rápido na ilha quando você copia um texto, uma imagem ou arquivos."));
     }
     // issue #40: com a ilha desligada (ou no estilo "Só quando houver algo"), aparece na Estante ao arrastar um arquivo até o topo
-    if (Setting(L"ilha", L"0") != L"1" || Setting(L"ilha_estilo", L"notch") == L"notificacao")
+    if (Setting(L"ilha", L"1") != L"1" || Setting(L"ilha_estilo", L"notch") == L"notificacao")
         ilha.push_back(Toggle(L"Mostrar ao arrastar arquivos", on(L"ilha_arrastar", L"1"), set(L"ilha_arrastar"),
                               L"Arraste um arquivo até o topo da tela e a ilha aparece aberta na Estante, mesmo quando ela não fica à mostra."));
     p.groups.push_back(G(ilha, L"Ilha Dinâmica"));
-    if (Setting(L"ilha", L"0") == L"1") {
+    if (Setting(L"ilha", L"1") == L"1") {
         bool tahoe = Setting(L"liquid_glass", L"0") == L"1";
         std::vector<Row> fundo = { Toggle(L"Fundo de vidro", on(L"ilha_vidro", L"0"), set(L"ilha_vidro"),
                                           L"Deixa a ilha com transparência em vidro (Liquid Glass ou fosco), como o Dock e os outros módulos.") };
@@ -2432,7 +2439,7 @@ Page Notificacoes() {
                                   [key](bool on) { DWORD v = on; RegSetKeyValueW(HKEY_CURRENT_USER, key, L"ToastEnabled", REG_DWORD, &v, sizeof(v)); },
                                   L"Desligado, os aplicativos não mostram avisos (pode ser preciso reiniciar a sessão).") }));
     p.groups.push_back(G({ Uri(L"Notificações por Aplicativo", L"ms-settings:notifications", 0xEA8F, C_RED) }, L"Notificações dos Aplicativos"));
-    // banners e Central de Notificações do WacOS (notificacoes.cpp)
+    // banners e Central de Notificações do Spotlight (notificacoes.cpp)
     Row dur = Slider(L"Tempo do banner na tela", 2, 30, [] { return NumSetting(L"notif_duracao", 5); }, SetNum(L"notif_duracao"), L"2 s", L"30 s");
     dur.hasDef = true; dur.def = 5;
     p.groups.push_back(G({ Flag(L"Banners do Mac", L"banners_mac", L"1", L"Os avisos dos aplicativos aparecem no canto de cima, no visual do Mac."), dur,
@@ -2503,7 +2510,7 @@ Page TempoUso() {
 // ================= Tela Bloqueada
 Page TelaBloqueada() {
     Page p;
-    // a imagem de fundo da tela de bloqueio do WacOS saiu junto com ela (21/11/2026); fica o que é do Windows
+    // a imagem de fundo da tela de bloqueio do Spotlight saiu junto com ela (21/11/2026); fica o que é do Windows
     p.groups.push_back(G({
         Popup(L"Desligar a tela quando inativo", MinuteLabels(L"Após "), [] { return MinuteIndex(sys::DisplayOffMinutes()); }, [](int i) { sys::SetDisplayOffMinutes(MINUTES[i]); }),
         Toggle(L"Exigir senha ao sair do protetor de tela",
@@ -2681,7 +2688,7 @@ Page Teclado() {
         Note(L"Alt esquerdo + Espaço abre o Spotlight. Ctrl esquerdo + Espaço alterna o idioma de entrada."),
         Toggle(L"Evitar conflitos com outros mapeadores", [] { return Setting(L"parar_mapeamentos_externos", L"0") == L"1"; },
                [](bool on) { SetSetting(L"parar_mapeamentos_externos", on ? L"1" : L"0"); }),
-        Note(L"Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do WacOS está ativo. Para reativá-lo, desligue esta opção e reative o módulo no PowerToys. Saia dos scripts do AutoHotkey antes de usar o mapeamento do WacOS.") },
+        Note(L"Encerra o Keyboard Manager do PowerToys enquanto o mapeamento do Spotlight está ativo. Para reativá-lo, desligue esta opção e reative o módulo no PowerToys. Saia dos scripts do AutoHotkey antes de usar o mapeamento do Spotlight.") },
         L"Mapeamento do Teclado"));
     return p;
 }
@@ -2718,6 +2725,173 @@ Page Impressoras() {
 
 }  // namespace
 
+// ================= Spotlight Settings (pedido de 06/12/2026)
+// A barra lateral agora é a do Spotlight Settings: Painel, Aparência, Funções, Atalhos de Teclado, Inicialização,
+// Geral e Sobre. As páginas do Ajustes do macOS continuam neste arquivo (nada foi apagado) e podem ser abertas
+// por Push(); elas só não aparecem mais na barra lateral.
+static bool SpotOn(const wchar_t* k, const wchar_t* d) { return Setting(k, d) == L"1"; }
+static std::wstring SpotState(bool on) { return on ? Tr(L"Ativado") : Tr(L"Desativado"); }
+static Row SpotFlag(const std::wstring& label, const wchar_t* k, const wchar_t* d, const std::wstring& detail) {
+    std::wstring kk = k, dd = d;
+    return Toggle(label, [kk, dd] { return Setting(kk.c_str(), dd.c_str()) == L"1"; },
+                  [kk](bool v) { SetSetting(kk.c_str(), v ? L"1" : L"0"); Rebuild(); }, detail);
+}
+Page AtalhosTeclado();
+Page Inicializacao();
+Page Recursos();
+
+static std::wstring BuildDate() {
+    wchar_t b[64]; size_t n = 0; const char* src = __DATE__;
+    for (; *src && n < 63; ++src) b[n++] = (wchar_t)*src;
+    b[n] = 0;
+    return b;
+}
+
+// ---- Painel: o resumo de tudo, com as duas funções à mão
+Page Painel() {
+    Page p;
+    p.groups.push_back(Plain(Hero(0xE721, C_BLUE, L"Spotlight",
+        L"Pesquise arquivos, apps e ações com um atalho, e acompanhe o que acontece na Ilha Dinâmica.")));
+    p.groups.push_back(G({
+        Value(L"Busca Spotlight", [] { return SpotState(SpotOn(L"spotlight_ativo", L"1")); }),
+        Value(L"Ilha Dinâmica", [] { return SpotState(SpotOn(L"ilha", L"1")); }),
+        Value(L"Atalho da busca", [] { return atalho::Name(Setting(L"atalho_spotlight", L"alt")); }),
+        Value(L"Abrir com o Windows", [] { return SpotState(ShellAutoStartCached()); }),
+    }, L"Estado"));
+    p.groups.push_back(G({
+        SpotFlag(L"Busca Spotlight", L"spotlight_ativo", L"1", L"O atalho abre a busca no centro da tela."),
+        SpotFlag(L"Ilha Dinâmica", L"ilha", L"1", L"Música, timers, volume e avisos no topo da tela."),
+    }, L"Funções"));
+    p.groups.push_back(G({
+        Link(L"Atalhos de Teclado", [] { Push(L"Atalhos de Teclado", AtalhosTeclado); }, 0xE765, C_GRAY,
+             [] { return atalho::Name(Setting(L"atalho_spotlight", L"alt")); }),
+        Link(L"Inicialização", [] { Push(L"Inicialização", Inicializacao); }, 0xE7E8, C_GREEN,
+             [] { return SpotState(ShellAutoStartCached()); }),
+        Link(L"Aparência", [] { Push(L"Aparência", Aparencia); }, 1, 0x1C1C1E),
+    }, L"Configuração"));
+    return p;
+}
+
+// ---- Funções: as duas, cada uma ligando e desligando sozinha
+Page Recursos() {
+    Page p;
+    p.groups.push_back(Plain(Hero(0xE8F1, C_BLUE, L"Funções",
+        L"O Spotlight tem duas funções. Cada uma liga e desliga sozinha: desligar uma não muda nada na outra.")));
+    p.groups.push_back(G({ SpotFlag(L"Busca Spotlight", L"spotlight_ativo", L"1",
+                                    L"Um campo de busca para arquivos, apps, cálculos e ações. O atalho padrão é Alt + Space.") },
+                         L"Busca Spotlight"));
+    p.groups.push_back(G({ SpotFlag(L"Ilha Dinâmica", L"ilha", L"1",
+                                    L"Música tocando, timers, volume, notificações e arquivos copiados, no topo da tela.") },
+                         L"Ilha Dinâmica", L"Desligada, a ilha some e as teclas de volume voltam a ser as do Windows."));
+    p.groups.push_back(G({ Link(L"Ajustes da Ilha Dinâmica", [] { Push(L"Ilha Dinâmica", IlhaDinamica); }, 0xE7F4, 0x1C1C1E,
+                                [] { return SpotState(SpotOn(L"ilha", L"1")); }) }, L"Mais opções"));
+    return p;
+}
+
+// ---- Atalhos de Teclado: o atalho do Spotlight, conflitos e o padrão
+Page AtalhosTeclado() {
+    Page p;
+    auto& opts = atalho::Options();
+    std::vector<std::wstring> labels;
+    for (auto& o : opts) labels.push_back(o.second);
+    Row a = Popup(L"Atalho do Spotlight", labels,
+                  [] { return atalho::OptionIndex(Setting(L"atalho_spotlight", L"alt")); },
+                  [](int i) {
+                      auto& o = atalho::Options();
+                      SetSetting(L"atalho_spotlight", o[std::clamp(i, 0, (int)o.size() - 1)].first);
+                  });
+    p.groups.push_back(G({ a }, L"Busca Spotlight",
+                         L"O atalho usa sempre a tecla Space com os modificadores escolhidos."));
+    std::wstring spec = Setting(L"atalho_spotlight", L"alt");
+    std::wstring conflito = atalho::Conflict(spec);
+    if (conflito.empty())
+        p.groups.push_back(G({ Note(std::wstring(Tr(L"Sem conflito conhecido com o Windows. O Spotlight só captura ")) +
+                                    atalho::Name(spec) +
+                                    Tr(L"; Alt, Ctrl, Shift e Win continuam funcionando normalmente nos outros apps.")) },
+                             L"Conflitos"));
+    else
+        p.groups.push_back(G({ Note(Tr(conflito.c_str())) }, L"Conflito com o Windows"));
+    p.groups.push_back(Plain(Buttons({ { L"Restaurar Padrão (Alt + Space)", [] { SetSetting(L"atalho_spotlight", L"alt"); Rebuild(); } } })));
+    p.groups.push_back(G({ Note(L"O Spotlight só olha o Space quando os modificadores do atalho estão apertados. Alt, Win, Alt + Tab e Win + Tab passam direto.") },
+                         L"Como funciona"));
+    return p;
+}
+
+// ---- Inicialização: um mecanismo só (Run do usuário)
+Page Inicializacao() {
+    Page p;
+    p.groups.push_back(Plain(Hero(0xE7E8, C_GREEN, L"Inicialização",
+        L"O Spotlight é um app de segundo plano: abre junto com o Windows e fica pronto no atalho, sem janela na tela.")));
+    p.groups.push_back(G({ Toggle(L"Iniciar o Spotlight com o Windows", [] { return ShellAutoStartCached(); },
+                                  [](bool on) { SetShellAutoStartAsync(on); },
+                                  L"Grava o valor \"Spotlight\" em HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run.") },
+                         L"Inicialização automática"));
+    p.groups.push_back(G({ Toggle(L"Iniciar em segundo plano", [] { return SpotOn(L"iniciar_minimizado", L"1"); },
+                                     [](bool on) { SetSetting(L"iniciar_minimizado", on ? L"1" : L"0"); Rebuild(); },
+                                     L"Ligado, ele abre só no atalho, sem nada na tela. Desligado, a busca abre junto com o Windows.") },
+                         L"Janela"));
+    p.groups.push_back(G({
+        Value(L"Mecanismo", L"Chave Run do usuário"),
+        Value(L"Situação", [] { return SpotState(ShellAutoStartCached()); }),
+        Value(L"Duplicatas", L"Nenhuma (tarefa agendada e pasta Inicializar são limpas)"),
+    }, L"Estado"));
+    p.groups.push_back(Plain(Buttons({ { L"Abrir os apps de inicialização do Windows", [] { OpenUri(L"ms-settings:startupapps"); } } })));
+    return p;
+}
+
+// ---- Geral: idioma e o arquivo de ajustes
+Page GeralSpot() {
+    Page p;
+    std::vector<std::wstring> langs;
+    for (int l : idioma::kMenuOrder) langs.push_back(idioma::kInfo[l].native);
+    Row lang = Popup(L"Idioma", langs, [] {
+                         int cur = idioma::FromCode(Setting(L"idioma", L"en"));
+                         for (int i = 0; i < idioma::COUNT; i++) if (idioma::kMenuOrder[i] == cur) return i;
+                         return 0;
+                     },
+                     [](int i) {
+                         int l = idioma::kMenuOrder[std::clamp(i, 0, idioma::COUNT - 1)];
+                         SetSetting(L"idioma", idioma::kInfo[l].code);
+                         idioma::Set(l);
+                         SetWindowTextW(Window(), L"Spotlight Settings");
+                         Rebuild();
+                     });
+    lang.icon = 0xE774; lang.iconColor = C_BLUE;
+    p.groups.push_back(G({ lang }, L"Idioma", L"O Spotlight e este app leem o mesmo ajustes.txt."));
+    p.groups.push_back(G({ SpotFlag(L"Avisar quando houver atualização", L"avisar_atualizacao", L"1", L"") }, L"Atualizações"));
+    PWSTR ad = nullptr;
+    std::wstring arq = L"%APPDATA%\\Shell\\ajustes.txt";
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &ad))) {
+        arq = std::wstring(ad) + L"\\Shell\\ajustes.txt";
+        CoTaskMemFree(ad);
+    }
+    std::wstring dir = arq.substr(0, arq.find_last_of(L'\\'));
+    p.groups.push_back(G({
+        Value(L"Arquivo de ajustes", arq),
+        Button(L"Pasta dos ajustes", L"Abrir…", [dir] { ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }),
+    }, L"Configuração", L"Os dois apps leem e gravam o mesmo arquivo; nada do que já estava lá é descartado."));
+    return p;
+}
+
+// ---- Sobre
+Page SobreSpotlight() {
+    Page p;
+    p.groups.push_back(Plain(Hero(0xE721, C_BLUE, L"Spotlight",
+        L"Busca instantânea e Ilha Dinâmica para o Windows, no visual do macOS. Feito em C++ com Direct2D.")));
+    p.groups.push_back(G({
+        Value(L"Versão", L"1.0 (Spotlight)"),
+        Value(L"Compilado em", BuildDate()),
+        Value(L"Executável principal", L"WacOSShell.exe"),
+        Value(L"Este app", L"WacOSSettings.exe"),
+    }, L"Aplicativo"));
+    p.groups.push_back(G({
+        Value(L"Busca Spotlight", [] { return SpotState(SpotOn(L"spotlight_ativo", L"1")); }),
+        Value(L"Ilha Dinâmica", [] { return SpotState(SpotOn(L"ilha", L"1")); }),
+        Value(L"Atalho da busca", [] { return atalho::Name(Setting(L"atalho_spotlight", L"alt")); }),
+    }, L"Funções"));
+    p.groups.push_back(G({ Note(L"O Spotlight guarda os ajustes em %APPDATA%\\Shell\\ajustes.txt, o mesmo arquivo das instalações anteriores. Ao atualizar, nada é perdido.") }));
+    return p;
+}
 // ================= Experimental: o que ainda está em teste, num lugar só (pedido do usuário, 23/11/2026)
 static void ReiniciaShell() {
     static UINT msg = RegisterWindowMessageW(L"ShellReiniciar");
@@ -2727,18 +2901,18 @@ static void ReiniciaShell() {
 }
 Page Experimental() {
     Page p;
-    p.groups.push_back(Plain(Hero(0xE945, C_ORANGE, L"Experimental", L"Recursos que ainda estão em teste. Podem mudar ou ter falhas: ligue para experimentar e conte o que achou no GitHub do WacOS.")));
+    p.groups.push_back(Plain(Hero(0xE945, C_ORANGE, L"Experimental", L"Recursos que ainda estão em teste. Podem mudar ou ter falhas: ligue para experimentar e conte o que achou no GitHub do Spotlight.")));
     // a barra de título do Mac nos programas do Windows (WacOSWindow.dll): ligada por padrão; desligar reinicia o Shell
     Row tit = Toggle(L"Barra de título do Mac em todos os apps", [] { return Setting(L"janelas_mac", L"1") != L"0"; },
                      [](bool v) { SetSetting(L"janelas_mac", v ? L"1" : L"0"); ReiniciaShell(); },
-                     L"Os programas do Windows ganham a barra de título e os três botões do Mac. Ao mudar, o WacOS reinicia (os apps continuam abertos).");
+                     L"Os programas do Windows ganham a barra de título e os três botões do Mac. Ao mudar, o Spotlight reinicia (os apps continuam abertos).");
     // Edge, Chrome, Figma, Discord, VS Code...: os três botões do Mac na barra deles; desligado por padrão (22/11/2026)
     Row propria = Toggle(L"Botões do Mac nos apps com barra própria", [] { return Setting(L"barra_mac_propria", L"0") == L"1"; },
                          [](bool v) { SetSetting(L"barra_mac_propria", v ? L"1" : L"0"); },
                          L"Edge, Chrome, Figma, Discord, VS Code e outros apps que desenham a própria barra ganham os botões do Mac no lugar dos do Windows. Vale para as janelas abertas depois de mudar.");
     p.groups.push_back(G({ tit, propria }, L"Janelas"));
     Row shellWin = Toggle(L"Abrir no lugar da área de trabalho do Windows", [] { return ShellDoWindows(); }, [](bool on) { SetShellDoWindows(on); Rebuild(); },
-                          L"O WacOS abre já no login, sem a área de trabalho do Windows piscar antes. Vale no próximo login.");
+                          L"O Spotlight abre já no login, sem a área de trabalho do Windows piscar antes. Vale no próximo login.");
     // Issue #159: esconde o nome do Windows no Sobre deste Mac (Ajustes e a janela "Sobre Este Mac")
     Row semWin = Toggle(L"Ocultar menções ao Windows", [] { return Setting(L"ocultar_windows", L"0") == L"1"; },
                         [](bool v) { SetSetting(L"ocultar_windows", v ? L"1" : L"0"); Rebuild(); },
@@ -2751,8 +2925,8 @@ Page Experimental() {
         Row beta = Toggle(L"Usar a edição em Rust", [] { return false; }, [](bool on) {
             if (!on) return;
             int r = MessageBoxW(GetActiveWindow(),
-                Tr(L"O WacOS vai fechar e a versão nova, em Rust, abre no lugar dele, com os mesmos ajustes. Ela também passa a abrir no login. Para voltar, desligue esta opção nos Ajustes dela."),
-                Tr(L"Trocar para o WacOS em Rust?"), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
+                Tr(L"O Spotlight vai fechar e a versão nova, em Rust, abre no lugar dele, com os mesmos ajustes. Ela também passa a abrir no login. Para voltar, desligue esta opção nos Ajustes dela."),
+                Tr(L"Trocar para o Spotlight em Rust?"), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
             if (r != IDOK) { Rebuild(); return; }
             wchar_t loc[MAX_PATH] = {};
             GetEnvironmentVariableW(L"LOCALAPPDATA", loc, MAX_PATH);
@@ -2765,7 +2939,7 @@ Page Experimental() {
                 CloseHandle(pi.hThread); CloseHandle(pi.hProcess);  // solto: o Ajustes pode fechar
             }
             Rebuild();
-        }, L"Versão nova do WacOS, reescrita em Rust: mais leve e em teste. Se ela não abrir direito, ou fechar sozinha duas vezes em 10 minutos, o WacOS de sempre volta sozinho.");
+        }, L"Versão nova do Spotlight, reescrita em Rust: mais leve e em teste. Se ela não abrir direito, ou fechar sozinha duas vezes em 10 minutos, o Spotlight de sempre volta sozinho.");
         std::vector<Row> linhas{ beta };
         // por que voltou sozinho da última vez (WacOSTroca grava ultima_volta= no %APPDATA%\Shell\beta.txt)
         PWSTR ad = nullptr;
@@ -2781,7 +2955,7 @@ Page Experimental() {
                     if (s.rfind(L"ultima_volta=", 0) != 0) continue;
                     std::wstring m = s.substr(13);
                     if (!m.empty() && m != L"pedido do usuário")
-                        linhas.push_back(Note(std::wstring(Tr(L"Da última vez, o WacOS voltou sozinho para a versão de sempre:")) + L" " + Tr(m.c_str()) + L"."));
+                        linhas.push_back(Note(std::wstring(Tr(L"Da última vez, o Spotlight voltou sozinho para a versão de sempre:")) + L" " + Tr(m.c_str()) + L"."));
                 }
                 fclose(fp);
             }
@@ -2794,40 +2968,14 @@ Page Experimental() {
 std::vector<SideItem>& SidebarItems() {
     static std::vector<SideItem> items;
     if (!items.empty()) return items;
-    bool battery = sys::HasBattery(nullptr, nullptr);
     items = {
-        { L"Wi‑Fi", 0xE701, C_BLUE, WiFi, 0, L"wifi rede sem fio internet", L"wifi" },
-        { L"Bluetooth", 0xE702, C_BLUE, Bluetooth, 0, L"fone mouse teclado dispositivos", L"bluetooth" },
-        { L"Rede", 0xE774, C_BLUE, Rede, 0, L"ethernet internet ip firewall vpn proxy", L"rede" },
-        { battery ? L"Bateria" : L"Energia", (wchar_t)(battery ? 0xE83F : 0xE945), C_GREEN, Energia, 0, L"energia bateria repouso suspender modo desempenho", L"energia" },
-        { L"Geral", 0xE713, C_GRAY, Geral, 1, L"sobre atualização armazenamento data hora idioma início", L"geral" },
-        { L"Acessibilidade", 0xE776, C_BLUE, Acessibilidade, 1, L"narrador lupa legendas", L"acessibilidade" },
-        { L"Aparência", 1, 0x1C1C1E, Aparencia, 1, L"tema escuro claro destaque cor", L"aparencia" },
-        { L"Apple Intelligence e Siri", 0xE720, C_PURPLE, Inteligencia, 1, L"copilot fala voz assistente", L"inteligencia" },
-        { L"Central de Controle", 0xE9E9, C_GRAY, CentralControle, 1, L"barra de menus relógio ícones microfone câmera", L"central" },
-        { L"Ilha Dinâmica", 0xE7F4, 0x1C1C1E, IlhaDinamica, 1, L"notch ilha dinâmica música timer copiado estante", L"ilha" },
-        { L"Mesa e Dock", 0xE7F4, 0x1C1C1E, MesaDock, 1, L"dock tamanho ampliação ocultar janelas", L"dock" },
-        { L"Telas", 0xE706, C_BLUE, Telas, 1, L"monitor brilho resolução escala night shift", L"telas" },
-        { L"Protetor de Tela", 0xE8B9, C_CYAN, Protetor, 1, L"proteção de tela", L"protetor" },
-        { L"Spotlight", 0xE721, C_GRAY, Spotlight, 1, L"pesquisa busca índice", L"spotlight" },
-        { L"Imagem de Fundo", 0xE771, C_TEAL, Fundo, 1, L"papel de parede wallpaper", L"fundo" },
-        { L"Notificações", 0xEA8F, C_RED, Notificacoes, 2, L"avisos alertas", L"notificacoes" },
-        { L"Som", 0xE767, C_PINK, Som, 2, L"volume saída entrada alto-falante microfone", L"som" },
-        { L"Foco", 0xE708, C_INDIGO, Foco, 2, L"não incomodar", L"foco" },
-        { L"Tempo de Uso", 0xE916, C_INDIGO, TempoUso, 2, L"família limites", L"tempo" },
-        { L"Tela Bloqueada", 0xE72E, 0x1C1C1E, TelaBloqueada, 3, L"bloqueio senha protetor", L"bloqueio" },
-        { L"Privacidade e Segurança", 0xE8D7, C_BLUE, Privacidade, 3, L"localização câmera microfone permissões segurança", L"privacidade" },
-        { L"Touch ID e Senha", 0xE928, C_PINK, Senha, 3, L"windows hello digital pin senha", L"senha" },
-        { L"Usuários e Grupos", 0xE716, C_BLUE, Usuarios, 3, L"contas usuários", L"usuarios" },
-        { L"Contas de Internet", L'@', C_BLUE, ContasInternet, 4, L"email e-mail contas", L"contas" },
-        { L"Game Center", 0xE7FC, C_GREEN, Jogos, 4, L"jogos xbox", L"jogos" },
-        { L"iCloud", 0xE753, C_CYAN, Nuvem, 4, L"onedrive nuvem backup", L"nuvem" },
-        { L"Teclado", 0xE765, C_GRAY, Teclado, 5, L"repetição teclas digitação", L"teclado" },
-        { L"Mouse", 0xE962, C_GRAY, Mouse, 5, L"rastreamento clique rolagem", L"mouse" },
-        { L"Trackpad", 0xEFA5, C_GRAY, Trackpad, 5, L"touchpad gestos", L"trackpad" },
-        { L"Impressoras e Scanners", 0xE749, C_GRAY, Impressoras, 5, L"imprimir scanner", L"impressoras" },
-        { L"Experimental", 0xE945, C_ORANGE, Experimental, 6, L"experimental teste beta barra de título botões shell login", L"experimental" },
-        { L"Conta", 0xE77B, C_GRAY, Conta, 9, L"conta usuário perfil", L"conta" },
+        { L"Painel", 0xE80F, C_BLUE, Painel, 0, L"painel resumo estado busca ilha atalho inicialização", L"painel" },
+        { L"Aparência", 1, 0x1C1C1E, Aparencia, 1, L"tema escuro claro destaque cor vidro", L"aparencia" },
+        { L"Funções", 0xE8F1, C_BLUE, Recursos, 1, L"funções busca spotlight ilha dinâmica ligar desligar", L"funcoes" },
+        { L"Atalhos de Teclado", 0xE765, C_GRAY, AtalhosTeclado, 2, L"atalho teclado alt espaço conflito restaurar", L"atalhos" },
+        { L"Inicialização", 0xE7E8, C_GREEN, Inicializacao, 2, L"iniciar windows login segundo plano", L"inicializacao" },
+        { L"Geral", 0xE713, C_GRAY, GeralSpot, 3, L"idioma atualizações arquivo ajustes", L"geral" },
+        { L"Sobre", 0xE946, C_GRAY, SobreSpotlight, 3, L"sobre versão spotlight", L"sobre" },
     };
     return items;
 }
@@ -2870,6 +3018,8 @@ std::wstring SymbolFor(const std::wstring& label) {
         { L"Contas de Trabalho ou Escola", L"briefcase.fill" }, { L"Barra de Jogo", L"gamecontroller.fill" }, { L"Capturas", L"record.circle.fill" },
         { L"Modo de Jogo", L"bolt.fill" }, { L"Fontes de Entrada", L"keyboard.fill" }, { L"Ditado", L"microphone.fill" }, { L"Digitação", L"keyboard" },
         { L"Toque e Gestos", L"rectangle.and.hand.point.up.left.fill" },
+        { L"Painel", L"square.grid.2x2.fill" }, { L"Funções", L"switch.2" }, { L"Atalhos de Teclado", L"keyboard.fill" },
+        { L"Inicialização", L"power" }, { L"Sobre", L"info.circle.fill" },
     };
     auto it = m.find(label);
     if (it != m.end()) return it->second;
@@ -2901,6 +3051,10 @@ int SidebarIndexFor(const std::wstring& idOrUri) {
         for (auto& [u, pid] : uris) { size_t n = wcslen(u); if (id.compare(0, n, u) == 0 && n > len) { len = n; best = pid; } }
         id = best.empty() ? L"geral" : best;
     }
+    // ids das versões anteriores (--pagina=spotlight, links do Shell e do menu da Apple)
+    if (id == L"spotlight" || id == L"ilha" || id == L"teclado") id = L"funcoes";
+    if (id == L"inicio") id = L"inicializacao";
+    if (id == L"experimental" || id == L"som") id = L"geral";
     for (int i = 0; i < (int)items.size(); i++) if (items[i].id == id) return i;
     return -1;
 }

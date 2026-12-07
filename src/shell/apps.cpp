@@ -133,7 +133,7 @@ std::wstring apps::OurName(const std::wstring& exe) {
     struct N { const wchar_t* exe; const wchar_t* pt; const wchar_t* en; };
     static const N names[] = {
         { L"wacosfinder.exe", L"Finder", L"Finder" },
-        { L"wacossettings.exe", L"Ajustes do Sistema", L"System Settings" },
+        { L"wacossettings.exe", L"Spotlight Settings", L"Spotlight Settings" },
         { L"wacosactivitymonitor.exe", L"Monitor de Atividade", L"Activity Monitor" },
         { L"wacosterminal.exe", L"Terminal", L"Terminal" },
         { L"wacoscalculator.exe", L"Calculadora", L"Calculator" },

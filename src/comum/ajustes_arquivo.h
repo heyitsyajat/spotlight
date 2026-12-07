@@ -6,10 +6,14 @@
 //   seguinte salvava a lista cortada (ordem do Launchpad perdida);
 // - gravação atômica: com "w" direto, quem lesse no meio da gravação via o arquivo vazio (o Ajustes relê antes de
 //   gravar e regravava só a chave dele, apagando o resto). Agora grava em .tmp e troca de uma vez.
+//
+// Camada de schema: schema::Validate() é aplicado na leitura e na escrita para garantir valores tipados.
+// Chaves desconhecidas passam direto (compatibilidade para trás).
 #include <windows.h>
 #include <cstdio>
 #include <map>
 #include <string>
+#include "ajustes_schema.h"
 
 namespace ajarq {
 
@@ -28,6 +32,7 @@ inline bool LerLinha(FILE* f, std::wstring& s) {
 }
 
 // chave=valor (linhas com # ou sem = ficam de fora); false se o arquivo não abriu
+// Aplica schema::Validate() em cada valor lido para garantir tipagem correta
 inline bool Ler(const std::wstring& path, std::map<std::wstring, std::wstring>& out) {
     FILE* fp = nullptr;
     if (_wfopen_s(&fp, path.c_str(), L"r, ccs=UTF-8") || !fp) return false;
@@ -35,7 +40,13 @@ inline bool Ler(const std::wstring& path, std::map<std::wstring, std::wstring>& 
     while (LerLinha(fp, s)) {
         while (!s.empty() && s.back() == L' ') s.pop_back();
         size_t eq = s.find(L'=');
-        if (eq != std::wstring::npos && !s.empty() && s[0] != L'#') out[s.substr(0, eq)] = s.substr(eq + 1);
+        if (eq != std::wstring::npos && !s.empty() && s[0] != L'#') {
+            std::wstring key = s.substr(0, eq);
+            std::wstring val = s.substr(eq + 1);
+            const schema::SchemaEntry* e = schema::Find(key.c_str());
+            if (e) val = schema::Validate(*e, val);
+            out[key] = val;
+        }
     }
     fclose(fp);
     return true;
@@ -45,7 +56,12 @@ inline bool Gravar(const std::wstring& path, const std::map<std::wstring, std::w
     std::wstring tmp = path + L".tmp";
     FILE* fp = nullptr;
     if (_wfopen_s(&fp, tmp.c_str(), L"w, ccs=UTF-8") || !fp) return false;
-    for (auto& [k, v] : m) fwprintf(fp, L"%ls=%ls\n", k.c_str(), v.c_str());
+    for (auto& [k, v] : m) {
+        const schema::SchemaEntry* e = schema::Find(k.c_str());
+        std::wstring val = v;
+        if (e) val = schema::Validate(*e, v);
+        fwprintf(fp, L"%ls=%ls\n", k.c_str(), val.c_str());
+    }
     bool ok = fflush(fp) == 0;
     fclose(fp);
     if (!ok) { DeleteFileW(tmp.c_str()); return false; }
@@ -59,7 +75,12 @@ inline bool Gravar(const std::wstring& path, const std::map<std::wstring, std::w
     }
     DeleteFileW(tmp.c_str());
     if (_wfopen_s(&fp, path.c_str(), L"w, ccs=UTF-8") || !fp) return false;
-    for (auto& [k, v] : m) fwprintf(fp, L"%ls=%ls\n", k.c_str(), v.c_str());
+    for (auto& [k, v] : m) {
+        const schema::SchemaEntry* e = schema::Find(k.c_str());
+        std::wstring val = v;
+        if (e) val = schema::Validate(*e, v);
+        fwprintf(fp, L"%ls=%ls\n", k.c_str(), val.c_str());
+    }
     fclose(fp);
     return true;
 }

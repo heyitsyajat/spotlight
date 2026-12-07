@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Spotlight">
+  <title>Spotlight</title>
+  <desc>A lens lit by a shaft of light, on a deep navy squircle.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#172742"/>
+      <stop offset="1" stop-color="#04060C"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx="0.29" cy="0.17" r="0.70">
+      <stop offset="0" stop-color="#3A5C93" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="beam" x1="0.5" y1="0.28" x2="0.5" y2="1">
+      <stop offset="0" stop-color="#D6E6FF" stop-opacity="0.70"/>
+      <stop offset="0.55" stop-color="#D6E6FF" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#D6E6FF" stop-opacity="0.09"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#3D69C2"/>
+    </linearGradient>
+    <radialGradient id="glass" cx="0.34" cy="0.30" r="0.9">
+      <stop offset="0" stop-color="#2E4F84"/>
+      <stop offset="1" stop-color="#060A12"/>
+    </radialGradient>
+    <radialGradient id="core" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#1B3052" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="plate">
+      <rect x="30" y="30" width="964" height="964" rx="212"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#plate)">
+    <rect x="30" y="30" width="964" height="964" fill="url(#bg)"/>
+    <rect x="30" y="30" width="964" height="964" fill="url(#sheen)"/>
+    <path d="M512 60 L238 1040 H786 Z" fill="url(#beam)"/>
+
+    <!-- lens -->
+    <circle cx="512" cy="452" r="206" fill="url(#glass)"/>
+    <circle cx="512" cy="452" r="96" fill="url(#core)"/>
+    <circle cx="512" cy="452" r="27" fill="#FFFFFF"/>
+
+    <!-- rim and handle, one piece -->
+    <circle cx="512" cy="452" r="206" fill="none" stroke="url(#metal)" stroke-width="26"/>
+    <path d="M664 604 L792 732" fill="none" stroke="url(#metal)" stroke-width="44" stroke-linecap="round"/>
+
+    <!-- specular arc -->
+    <path d="M394 306 A 164 164 0 0 1 560 288" fill="none" stroke="#FFFFFF" stroke-opacity="0.85"
+          stroke-width="12" stroke-linecap="round"/>
+  </g>
+
+  <rect x="30" y="30" width="964" height="964" rx="212" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="4"/>
+</svg>

@@ -1,43 +1,17 @@
-﻿# Gera os recursos de cada programa: ícone (.ico feito do PNG do pacote em icones\sequoia) e VERSIONINFO
+# Gera os recursos de cada programa: ícone (.ico feito do PNG do pacote em icones\sequoia) e VERSIONINFO
 # com o nome em inglês que o Gerenciador de Tarefas mostra. Chamado pelo build.cmd; saída em bin\obj\res.
 # Sem o pacote de ícones (pasta icones\sequoia), gera só a versão (o .exe fica com o ícone padrão).
 param([string]$Out = (Join-Path $PSScriptRoot '..\bin\obj\res'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$pack = Join-Path $PSScriptRoot '..\icones\sequoia'
+$pack = Join-Path $PSScriptRoot '..\icones\sequoia'  # optional icon pack; without it only the version is generated
 New-Item -ItemType Directory -Force $Out | Out-Null
 
 # nome do arquivo | descrição (Gerenciador de Tarefas) | PNG do pacote
 $itens = @(
-    'WacOSShell|WacOS (Menu Bar, Dock and Spotlight)|Launchpad.png',
-    'WacOSFinder|Finder|Finder.png',
-    'WacOSSettings|System Settings|Settings.png',
-    'WacOSActivityMonitor|Activity Monitor|Activity Monitor.png',
-    'WacOSTerminal|Terminal|Terminal.png',
-    'WacOSCalculator|Calculator|Calculator.png',
-    'WacOSNotes|Notes|Notes.png',
-    'WacOSScreenshot|Screenshot|Screenshot.png',
-    'WacOSPreview|Preview|Preview.png',
-    'WacOSReminders|Reminders|Reminders.png',
-    'WacOSCalendar|Calendar|Calendar.png',
-    'WacOSTextEdit|TextEdit|Textedit.png',
-    'WacOSClock|Clock|Clock.png',
-    'WacOSWeather|Weather|Weather.png',
-    'WacOSMusic|Music|Music.png',
-    'WacOSQuickTime|QuickTime Player|QuickTime Player.png',
-    'WacOSForceQuit|Force Quit Applications|Activity Monitor.png',
-    'WacOSContacts|Contacts|Contacts.png',
-    'WacOSPhotos|Photos|Photos.png',
-    'WacOSTimeMachine|Time Machine|Time Machine.png',
-    'WacOSTitleBars|WacOS Title Bars|',
-    'WacOSSetup|WacOS Setup|repo:docs\logo-256.png',
-    'WacOSWindow|WacOS Window Frames|',
-    'WacOSWindow32|WacOS Window Frames (32-bit)|',
-    'WacOSGancho|WacOS Window Frames Loader|',
-    'WacOSGancho32|WacOS Window Frames Loader (32-bit)|',
-    # a DLL do Abrir/Salvar do Mac (edição em Rust) também entra nos programas dos outros: com a versão, como as outras
-    'DialogoMac|WacOS Open and Save Dialogs|',
-    'DialogoMac32|WacOS Open and Save Dialogs (32-bit)|'
+    'WacOSShell|Spotlight|repo:docs\spotlight-256.png',
+    'WacOSSettings|Spotlight Settings|repo:docs\spotlight-256.png',
+    'WacOSSetup|Spotlight Setup|repo:docs\spotlight-256.png'
 )
 
 # .ico com várias resoluções, cada uma guardada como PNG (aceito desde o Vista)
@@ -49,7 +23,7 @@ function Make-Ico([string]$png, [string]$ico) {
             $bmp = New-Object Drawing.Bitmap $s, $s, ([Drawing.Imaging.PixelFormat]::Format32bppArgb)
             $g = [Drawing.Graphics]::FromImage($bmp)
             $g.InterpolationMode = 'HighQualityBicubic'; $g.SmoothingMode = 'HighQuality'; $g.PixelOffsetMode = 'HighQuality'; $g.CompositingQuality = 'HighQuality'
-            if ($png -like '*logo*') { $g.InterpolationMode = 'NearestNeighbor'; $g.PixelOffsetMode = 'Half' }  # o logo é pixel art: sem borrar
+            if ($png -like '*logo-256*') { $g.InterpolationMode = 'NearestNeighbor'; $g.PixelOffsetMode = 'Half' }  # o logo antigo é pixel art: sem borrar
             $g.DrawImage($src, 0, 0, $s, $s); $g.Dispose()
             $ms = New-Object IO.MemoryStream; $bmp.Save($ms, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
             $frames += , @($s, $ms.ToArray())
@@ -72,7 +46,7 @@ foreach ($linha in $itens) {
     $nome, $desc, $png = $linha.Split('|')
     $ext = if ($nome -like 'WacOSWindow*' -or $nome -like 'WacOSGancho*' -or $nome -like 'DialogoMac*') { 'dll' } else { 'exe' }
     $iconLine = ''
-    # "repo:<caminho>": um PNG do próprio repositório (o logo do WacOS, docs\logo-256.png) em vez do pacote de ícones
+    # "repo:<caminho>": um PNG do próprio repositório (o logo do Spotlight, docs\spotlight-256.png) em vez do pacote de ícones
     $pngPath = if ($png -like 'repo:*') { Join-Path (Split-Path $PSScriptRoot -Parent) $png.Substring(5) } elseif ($png) { Join-Path $pack $png } else { '' }
     if ($pngPath -and (Test-Path $pngPath)) {
         $ico = Join-Path $Out "$nome.ico"
@@ -94,14 +68,14 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "WacOS"
+      VALUE "CompanyName", "Spotlight"
       VALUE "Comments", "https://github.com/renzyxx/WacOS"
       VALUE "LegalCopyright", "Copyright (c) 2026 renzyxx. All rights reserved."
       VALUE "FileDescription", "$desc"
       VALUE "FileVersion", "1.0.0.0"
       VALUE "InternalName", "$nome"
       VALUE "OriginalFilename", "$nome.$ext"
-      VALUE "ProductName", "WacOS"
+      VALUE "ProductName", "Spotlight"
       VALUE "ProductVersion", "1.0.0.0"
     END
   END

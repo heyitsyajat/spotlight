@@ -1865,16 +1865,17 @@ void SetRegion() {
     float m = Notch() && g_theme != TH_LEOPARD ? 1.f : 4.f;
     RECT bounds{ (LONG)std::floor((p.left - m) * sc), (LONG)std::floor(std::max(0.f, p.top - m) * sc), (LONG)std::ceil((p.right + m) * sc), (LONG)std::ceil((p.bottom + m) * sc) };
 
-    if (g_a.x < 0.05f && g_a.t == 0) {
-        bounds = { 0, 0, 0, 0 };  // sumindo: o clique já passa
-    }
+    // Sumindo (alfa 0, sem animação para aparecer): região vazia de verdade. Só comparar com uma RECT vazia e depois
+    // aplicar a forma inteira deixava a pílula invisível pegando clique no topo (bloqueava apps maximizados/tela cheia).
+    const bool sumiu = g_a.x < 0.05f && g_a.t == 0;
+    if (sumiu) bounds = { 0, 0, 0, 0 };
     if (EqualRect(&bounds, &g_rgn)) return;
     g_rgn = bounds;
 
-    HRGN rgn = CreateShapeRegion(sc);
+    HRGN rgn = sumiu ? CreateRectRgn(0, 0, 0, 0) : CreateShapeRegion(sc);
     SetWindowRgn(g_wnd, rgn, FALSE);
     if (g_back) {
-        HRGN rgnBack = CreateShapeRegion(sc);
+        HRGN rgnBack = sumiu ? CreateRectRgn(0, 0, 0, 0) : CreateShapeRegion(sc);
         SetWindowRgn(g_back, rgnBack, FALSE);
     }
 }
@@ -2477,6 +2478,9 @@ bool ilha::Create(HINSTANCE hi) {
     g_wnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, L"Ilha Dinâmica",
                             WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, hi, nullptr);
     if (!g_wnd) return false;
+    // Região vazia desde o nascimento: a janela é fixa (WMAX x HMAX) e só a forma desenhada pode pegar clique/aparecer.
+    // Sem isto, enquanto ninguém pintasse (GPU ocupada, vidro falhando) ela seria um retângulo opaco por cima do topo.
+    SetWindowRgn(g_wnd, CreateRectRgn(0, 0, 0, 0), FALSE);
     g_s.hwnd = g_wnd;
     {
         WNDCLASSW bc{}; bc.lpfnWndProc = BackProc; bc.hInstance = hi; bc.lpszClassName = L"ShellIlhaFundo";
@@ -2673,9 +2677,3 @@ std::wstring ilha::LetraTexto() {
     return letra::Texto(pos);
 }
 
-int ilha::ReservedOn(HMONITOR mon) {
-    // A Ilha é uma sobreposição (WS_EX_TOPMOST, fora do layout): não reserva espaço na área de trabalho. Reservar
-    // aqui tirava a tela cheia dos apps (sobrava a faixa do papel de parede no topo) e brigava com a barra do Windows.
-    (void)mon;
-    return 0;
-}

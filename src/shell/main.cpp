@@ -635,12 +635,6 @@ RECT shell::WorkAreaFor(HMONITOR hm) {
     return mi.rcWork;
 }
 
-void shell::ApplyWorkArea() {
-    // Nada a aplicar: sem reserva, WorkAreaFor(hm) é sempre o rcWork do Windows. Antes daqui saía SPI_SETWORKAREA
-    // com uma faixa reservada no topo (a Ilha), que quebrava a tela cheia e a área de trabalho da barra do Windows.
-    if (g_quitting) return;
-}
-
 static void Restore() {
     if (g_quitting) return;
     g_quitting = true;
@@ -1000,7 +994,6 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             }, (LPARAM)reload);
             Log(L"tema: %d (janelas avisadas)", lastTheme);
         }
-        shell::ApplyWorkArea();
         jogo::Reload();  // modo_jogo e jogos.txt
         return 0;
     }
@@ -1040,7 +1033,7 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             }
             static int ticks;
             if (ticks++ % 60 == 0) AutoAppearance();
-            Changed(); CheckFullscreen(); shell::ApplyWorkArea();
+            Changed(); CheckFullscreen();
         }
         if (w == 2) tray::Keepalive();
         if (w == 9) {  // extensões do menu de contexto carregadas cedo: o 1º botão direito na mesa/Spotlight/Launchpad sai rápido

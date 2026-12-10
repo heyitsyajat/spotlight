@@ -244,10 +244,9 @@ void Keepalive();                                    // mantém o nosso Shell_Tr
 // O ícone "<app> está usando o microfone/a câmera" do próprio Windows (guid 7820AE82-...): não vai para a barra de
 // menus (lá fica a bolinha laranja/verde, como no Mac) e é o sinal de uso; 1 microfone, 2 câmera (pelo texto)
 bool IsPrivacy(const TrayIcon& t);
-// issue #384: barras de outros programas que reservam uma borda da tela (AppBar: SideDesk, docks laterais). O pedido
-// passa pela nossa Shell_TrayWnd (SHAppBarMessage); WorkAreaFor desconta a janela delas da borda pedida
-struct AppBar { HWND hwnd; UINT edge; };  // edge: ABE_LEFT 0, ABE_TOP 1, ABE_RIGHT 2, ABE_BOTTOM 3
-std::vector<AppBar> AppBars();
+// issue #384: barras de outros programas que reservam uma borda da tela (AppBar: SideDesk, docks laterais).
+// Os pedidos passam pela nossa Shell_TrayWnd (SHAppBarMessage) só para o Explorador, que é dono do layout;
+// o Shell não lê nem altera AppBar nenhuma.
 int PrivacyBits();
 }
 
@@ -497,7 +496,6 @@ bool Create(HINSTANCE hi);
 void Reload();                  // ajustes mudaram (ilha, ilha_estilo, ilha_notificacoes, ilha_volume, ilha_passar)
 void SetFullscreen(bool locked, bool appFullscreen = false); // a janela da frente mudou: confere tela cheia no monitor principal (jogo, vídeo, app) e some na hora. appFullscreen: a frente cobre o monitor (F11, YouTube, vídeo, jogo em janela)
 bool On();
-int ReservedOn(HMONITOR mon);  // px que a ilha ocupa no topo daquele monitor (0 se desligada)
 // notificação nova: true = a ilha mostrou (o banner do canto não aparece). icon desenha o ícone do app em r (DIP)
 bool Notificacao(const std::wstring& app, const std::wstring& title, const std::wstring& body,
                  std::function<void(ID2D1DeviceContext*, ID2D1SolidColorBrush*, D2D1_RECT_F)> icon, std::function<void()> click);
@@ -750,7 +748,6 @@ bool PastaProtegida(const std::wstring& path);
 extern HINSTANCE inst;
 extern std::wstring dir;        // pasta do Shell.exe
 void Quit(const wchar_t* why);  // sai do shell e devolve a barra do Windows
-void ApplyWorkArea();
 std::wstring Setting(const wchar_t* key, const wchar_t* def);
 void SetSetting(const wchar_t* key, const std::wstring& value);
 // A hora no formato escolhido (relogio_formato: auto = o do Windows, 24 ou 12; issue #43): "14:05" ou "2:05 PM".

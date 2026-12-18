@@ -179,14 +179,21 @@ bool menubar::Embaixo() { return false; }
 int menubar::TopInset() { return 0; }
 int menubar::ReservedOn(HMONITOR) { return 0; }
 
-// ---- som stubs (Island forwards volume keys; main.cpp calls som::Key) ----
+// ---- som: as teclas de volume mudam o volume mestre do Windows (WASAPI) e a Ilha mostra o HUD ----
 bool som::Create(HINSTANCE) { return true; }
 void som::Toggle(RECT) { }
 void som::Key(UINT vk, bool fine) {
-    // forward to the Island's media controls
-    if (vk == VK_VOLUME_UP) ilha::Volume(1, fine);
-    else if (vk == VK_VOLUME_DOWN) ilha::Volume(-1, fine);
-    else if (vk == VK_VOLUME_MUTE) ilha::Volume(0, fine);
+    float lvl = 0; bool mute = false;
+    if (!hw::AudioState(lvl, mute)) return;
+    if (vk == VK_VOLUME_MUTE) {
+        hw::AudioSetMute(!mute);
+    } else if (vk == VK_VOLUME_UP || vk == VK_VOLUME_DOWN) {
+        float step = fine ? 0.01f : 0.04f;
+        float nl = std::clamp(lvl + (vk == VK_VOLUME_UP ? step : -step), 0.f, 1.f);
+        hw::AudioSet(nl, vk == VK_VOLUME_UP ? true : false);  // subir tira do mudo
+    } else return;
+    hw::AudioState(lvl, mute);
+    ilha::Volume(lvl, mute);
 }
 bool som::IsOpen() { return false; }
 bool som::HudLit() { return false; }

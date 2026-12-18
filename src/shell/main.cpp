@@ -1160,6 +1160,7 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return 0;
         }
         break;
+    case WM_CLOSE: shell::Quit(L"fechar"); return 0;
     case WM_QUERYENDSESSION: return TRUE;
     case WM_ENDSESSION: if (w) { Log(L"fim da sessão do Windows"); g_sessionEnding = true; Restore(); } return 0;
     }
@@ -1208,6 +1209,18 @@ static std::wstring SimboloDir(const std::wstring& dir) {
 }
 
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
+    // --sair: pede ao Shell que já está rodando para encerrar (instalador/desinstalador). Antes o ajudante
+    // (removido no corte do repositório) cuidava disto; sem ele o --sair abria um Shell novo em vez de sair.
+    if (wcsstr(GetCommandLineW(), L"--sair")) {
+        HANDLE one = CreateMutexW(nullptr, TRUE, L"ShellProprioUmaInstancia");
+        if (one && GetLastError() != ERROR_ALREADY_EXISTS) { ReleaseMutex(one); CloseHandle(one); return 0; }  // não está rodando
+        if (HWND m = FindWindowW(L"ShellMensagens", nullptr)) SendMessageTimeoutW(m, WM_CLOSE, 0, 0, SMTO_ABORTIFHUNG, 3000, nullptr);
+        if (one) {
+            WaitForSingleObject(one, 5000);
+            CloseHandle(one);
+        }
+        return 0;
+    }
     if (int r = AjudanteRodar(GetCommandLineW()); r >= 0) return r;
     if (migrar::TrocarPeloNovo()) return 0;  // nome velho (SequoiaShell.exe): o WacOSShell.exe ao lado assume
     if (const wchar_t* a = wcsstr(GetCommandLineW(), L"--depois-de ")) {  // reinício: espera o Shell antigo sair (até 20 s)

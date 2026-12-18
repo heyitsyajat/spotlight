@@ -425,6 +425,8 @@ Page Armazenamento() {
 
 namespace {
 
+Page PersonalizarIlha();
+
 // ---- Atualização do Spotlight pelo GitHub (tools\atualizar-github.ps1). Ao abrir a página o Ajustes confere sozinho,
 // numa thread, a versão instalada (bin\versao.txt), a mais nova publicada e os commits que faltam; o botão só
 // aparece quando há o que instalar e roda o mesmo script, que baixa e troca só o que mudou.
@@ -1873,8 +1875,36 @@ Page IlhaDinamica() {
             fundo.push_back(opac);
         }
         p.groups.push_back(G(fundo, L"Fundo"));
+        p.groups.push_back(G({ Link(L"Personalizar os recursos da Ilha…", [] { Push(L"Personalizar", PersonalizarIlha); }, 0xE713, C_GRAY) }, L"Personalizar"));
         p.groups.push_back(G({ Note(L"Na ilha também ficam a bolinha laranja (microfone) ou verde (câmera) em uso, o timer (aba Timer: pausar, parar, ±1 minuto) e o histórico do que você copiou (aba Transferência).") }));
     }
+    return p;
+}
+
+// ================= Ilha Dinâmica > Personalizar: cada recurso liga/desliga sozinho (persistido em ajustes.txt)
+Page PersonalizarIlha() {
+    Page p;
+    auto on = [](const wchar_t* k, const wchar_t* d) { std::wstring kk = k, dd = d; return std::function<bool()>([kk, dd] { return Setting(kk.c_str(), dd.c_str()) != L"0"; }); };
+    auto set = [](const wchar_t* k) { std::wstring kk = k; return std::function<void(bool)>([kk](bool v) { SetSetting(kk.c_str(), v ? L"1" : L"0"); Rebuild(); }); };
+    p.groups.push_back(G({
+        Toggle(L"Controles de mídia", on(L"ilha_media", L"1"), set(L"ilha_media"), L"Música tocando, capa, play/pause, anterior/próxima e barra de progresso."),
+        Toggle(L"Volume", on(L"ilha_volume", L"1"), set(L"ilha_volume"), L"Slider vertical e roda do mouse para o volume do sistema, com mudo."),
+        Toggle(L"Brilho", on(L"ilha_brilho", L"1"), set(L"ilha_brilho"), L"Slider vertical de brilho. Funciona nas telas compatíveis (WMI ou DDC/CI)."),
+        Toggle(L"Bateria", on(L"ilha_bateria", L"1"), set(L"ilha_bateria"), L"Porcentagem e estado de carga; nada aparece em computadores sem bateria."),
+        Toggle(L"Indicador de microfone", on(L"ilha_microfone", L"1"), set(L"ilha_microfone"), L"Mostra quando um app está usando o microfone, sem acessar o microfone."),
+        Toggle(L"Indicador de câmera", on(L"ilha_camera", L"1"), set(L"ilha_camera"), L"Mostra quando um app está usando a câmera, sem acessar a câmera."),
+        Toggle(L"Download concluído", on(L"ilha_downloads", L"1"), set(L"ilha_downloads"), L"Aviso rápido quando um arquivo termina de baixar na pasta Downloads."),
+        Toggle(L"Timer", on(L"ilha_timer", L"1"), set(L"ilha_timer")),
+    }, L"Recursos da Ilha"));
+    p.groups.push_back(G({
+        Toggle(L"Notificações", on(L"ilha_notificacoes", L"1"), set(L"ilha_notificacoes")),
+        Toggle(L"Aviso “Copiado”", on(L"ilha_copiado", L"1"), set(L"ilha_copiado")),
+        Toggle(L"Transferência", on(L"ilha_transferencia", L"1"), set(L"ilha_transferencia"), L"Aba com o histórico do que foi copiado."),
+        Toggle(L"Estante", on(L"ilha_estante", L"1"), set(L"ilha_estante"), L"Aba e pasta onde ficam os arquivos arrastados para a Ilha."),
+        Toggle(L"Sistema", on(L"ilha_sistema", L"1"), set(L"ilha_sistema"), L"Aba com CPU, memória e rede."),
+        Toggle(L"Letra da música", on(L"ilha_letra", L"0"), set(L"ilha_letra")),
+        Toggle(L"Saudação ao ligar", on(L"ilha_ola", L"1"), set(L"ilha_ola"), L"O “olá” que aparece uma vez quando o Windows liga."),
+    }, L"Outros recursos"));
     return p;
 }
 

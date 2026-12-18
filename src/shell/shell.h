@@ -533,6 +533,15 @@ bool Aberta();  // abre o painel da Siri e faz a pergunta (numa thread)
 namespace brilho {  // brilho.cpp: vigia o brilho da tela do notebook (WMI) e mostra na Ilha
 void Start();
 }
+namespace hw {  // hardware.cpp: volume do sistema (WASAPI) e brilho da tela (WMI/DDC-CI) para a Ilha
+bool AudioState(float& level, bool& mute);   // saída padrão; false se não há dispositivo
+bool AudioSet(float level, bool unmute);     // 0..1
+bool AudioSetMute(bool mute);
+void BrightInit(HWND notify, UINT msg);      // descobre o suporte em segundo plano; avisa notify com msg
+bool BrightAvailable();                      // true = WMI (embutida) ou DDC/CI (monitor externo)
+int BrightValue();                           // 0..100; -1 se indisponível
+void BrightSet(int pct);                     // aplica em segundo plano
+}
 namespace palco {  // Organizador Visual / Stage Manager (palco.cpp): ajuste organizador=1
 bool On();
 void Sync();    // liga/desliga conforme o ajuste

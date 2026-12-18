@@ -59,10 +59,11 @@ namespace wmc = winrt::Windows::Media::Control;
 
 namespace {
 
-const UINT WM_IL_FRAME = WM_APP + 1, WM_IL_MEDIA = WM_APP + 2, WM_IL_CAPS = WM_APP + 3, WM_IL_PRIV = WM_APP + 4, WM_IL_DOWN = WM_APP + 5, WM_IL_BRI = WM_APP + 6;
+const UINT WM_IL_FRAME = WM_APP + 1, WM_IL_MEDIA = WM_APP + 2, WM_IL_CAPS = WM_APP + 3, WM_IL_PRIV = WM_APP + 4, WM_IL_DOWN = WM_APP + 5, WM_IL_BRI = WM_APP + 6, WM_IL_HW = WM_APP + 8;
 const UINT_PTR TM_HOVER = 1, TM_LEAVE = 2, TM_PEEK = 3, TM_HUD = 4, TM_EQ = 5, TM_PAUSE = 6, TM_GONE = 7, TM_TICK = 8, TM_STATS = 9, TM_CAPS = 10, TM_OLA = 11,
                 TM_FULL = 12,  // conferência da tela cheia que ficou para depois (ilha::SetFullscreen)
-                TM_ARRASTO = 13, TM_TEMPOFF = 14;  // Ilha desligada: arrasto de arquivo até o topo (issue #40)
+                TM_ARRASTO = 13, TM_TEMPOFF = 14,  // Ilha desligada: arrasto de arquivo até o topo (issue #40)
+                TM_BATT = 15;  // bateria: relê o estado enquanto a ilha está à mostra
 // Ilha desligada (ilha=0) e "Mostrar ao arrastar arquivos" ligado (ilha_arrastar, padrão 1): enquanto o botão do mouse
 // está apertado e andando, uma faixa invisível (alfa 1) fica no lugar do notch. Com o mouse capturado por quem arrasta ela
 // não pega clique nenhum; um arquivo arrastado até ela liga a Ilha por um tempo (g_temp), já aberta na Estante, e ela
@@ -83,7 +84,8 @@ enum HudKind { HUD_VOL, HUD_CAPS, HUD_BAT, HUD_COPY, HUD_SHOT, HUD_BRI };
 // medidas em pt
 const float WMAX = 470, HMAX = 210;   // a janela: o maior tamanho (aberta) com folga para a mola e a sombra
 const float PILL_H = 22;              // pílula fechada (estilos ilha/notificação): cabe na barra de menus
-const float OPEN_W = 300, BODY_H = 106;  // aberta: corpo de 300 pt (o player do Atoll tem ~280) e conteúdo abaixo do cabeçalho
+const float OPEN_W = 372, BODY_H = 106;  // aberta: corpo de 372 pt (conteúdo + trilho de volume/brilho) e conteúdo abaixo do cabeçalho
+const float RAIL_W = 76;  // trilho à direita, dentro do corpo aberto: volume e brilho verticais
 const float NOTCH_W = 184;            // entalhe parado
 const float SHADOW = 10;              // margem da sombra (estilo ilha)
 
@@ -146,6 +148,17 @@ bool g_hudOn; HudKind g_hud; float g_vol, g_bri; bool g_mute; bool g_caps; int g
 int g_priv;                  // 1 microfone em uso, 2 câmera em uso
 int g_privReg;               // o que o registro diz (o ícone de privacidade do Windows na bandeja completa)
 bool g_hasBattery;
+std::mutex g_privMx;         // nomes dos apps usando microfone/câmera (escritos pela vigia, lidos na interface)
+std::wstring g_privName[2];  // 0 microfone, 1 câmera
+std::wstring g_privUiName[2];
+
+// ---- recursos ligáveis em Ajustes > Ilha Dinâmica > Personalizar (padrão: todos ligados)
+bool g_featMedia, g_featTimer, g_featShelf, g_featStats, g_featBri, g_featBat, g_featMic, g_featCam, g_featDown, g_featOla, g_featClip;
+// ---- volume (WASAPI) e brilho (WMI/DDC-CI) na ilha
+float g_volLvl; bool g_volMute; bool g_audioOk;
+float g_briLvl; double g_volAt, g_briAt;
+int g_dragVal = -1;          // -1 nenhum, 0 volume, 1 brilho
+D2D1_RECT_F g_volTrack{}, g_briTrack{};
 
 // ---- timer
 bool g_tRun, g_tPaused; double g_tEnd, g_tLeft, g_tTotal;  // ms (anim::Now); g_tLeft quando pausado
@@ -192,7 +205,7 @@ ULONGLONG g_lastIdle, g_lastKern, g_lastUser; double g_lastNetAt;
 
 // ---- interação
 enum HitId { H_NONE, H_TAB, H_GEAR, H_PREV, H_PLAY, H_NEXT, H_LYR, H_OUT, H_SEEK, H_ART, H_PRESET, H_TPAUSE, H_TSTOP, H_TPLUS,
-             H_CLIP, H_CLIPCLR, H_SHELF, H_SHELFCLR, H_TMINUS };
+             H_CLIP, H_CLIPCLR, H_SHELF, H_SHELFCLR, H_TMINUS, H_VOLTRACK, H_VOLMUTE, H_BRIGHTTRACK };
 struct Hit { HitId id; D2D1_RECT_F r; int arg = 0; };
 std::vector<Hit> g_hits;
 HitId g_hoverHit = H_NONE; int g_hoverArg = -1;
@@ -238,6 +251,7 @@ void ClearSurface() {
 void Update();
 void Paint();
 void UpdateTimers();
+void RefreshBattery();
 
 // ================= mídia (thread própria, por eventos)
 void MediaWake(bool rebind) {
@@ -488,7 +502,19 @@ void MediaCmd(int c, double v = 0) {
 // ================= microfone e câmera em uso (o mesmo registro que o Windows usa para o ícone da bandeja)
 // HKCU\...\CapabilityAccessManager\ConsentStore\{microphone,webcam}\<app> (e NonPackaged\<exe>): em uso enquanto
 // LastUsedTimeStart > 0 e LastUsedTimeStop = 0. Avisado por RegNotifyChangeKeyValue, sem reler em laço.
-bool InUse(HKEY k) {
+// Nome amigável do app a partir da chave do ConsentStore: NonPackaged guarda o caminho do .exe com '#' no lugar
+// de '\\' (C:#Program Files#App#app.exe); os empacotados guardam o nome do pacote. É só o que o registro informa.
+std::wstring NiceAppName(const std::wstring& key) {
+    std::wstring s = key;
+    size_t p = s.find_last_of(L"#\\");
+    if (p != std::wstring::npos) s = s.substr(p + 1);
+    else { size_t u = s.find(L'_'); if (u != std::wstring::npos && u > 0) s = s.substr(0, u); }
+    if (s.size() > 4 && !_wcsicmp(s.c_str() + s.size() - 4, L".exe")) s.resize(s.size() - 4);
+    if (s.size() > 36) s = s.substr(0, 35) + L"…";
+    return s;
+}
+
+bool InUse(HKEY k, std::wstring& app) {
     bool use = false;
     wchar_t name[512];
     for (DWORD i = 0;; i++) {
@@ -496,14 +522,15 @@ bool InUse(HKEY k) {
         if (RegEnumKeyExW(k, i, name, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
         HKEY s;
         if (RegOpenKeyExW(k, name, 0, KEY_READ, &s) != ERROR_SUCCESS) continue;
-        if (!_wcsicmp(name, L"NonPackaged")) use |= InUse(s);
-        else {
+        if (!_wcsicmp(name, L"NonPackaged")) {
+            if (InUse(s, app)) use = true;
+        } else {
             // em uso: começou e não parou. O app que usa pela primeira vez ainda não tem o LastUsedTimeStop (antes
             // exigia o valor e a bolinha não aparecia, issue #8); parar depois do começo grava um Stop maior
             ULONGLONG a = 0, b = 0; DWORD cb = sizeof(a);
             RegQueryValueExW(s, L"LastUsedTimeStart", nullptr, nullptr, (BYTE*)&a, &cb); cb = sizeof(b);
             RegQueryValueExW(s, L"LastUsedTimeStop", nullptr, nullptr, (BYTE*)&b, &cb);
-            if (a && (!b || b < a)) use = true;
+            if (a && (!b || b < a)) { use = true; if (app.empty()) app = NiceAppName(name); }
         }
         RegCloseKey(s);
         if (use) break;
@@ -523,12 +550,17 @@ void PrivacyThread() {
     int last = -1;
     for (;;) {
         int bits = 0;
+        std::wstring names[2];
         for (int i = 0; i < 2; i++) {
             if (!k[i]) continue;
             RegNotifyChangeKeyValue(k[i], TRUE, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_NAME, ev[i], TRUE);
-            if (InUse(k[i])) bits |= i ? 2 : 1;
+            if (InUse(k[i], names[i])) bits |= i ? 2 : 1;
         }
-        if (bits != last) { last = bits; if (g_wnd) PostMessageW(g_wnd, WM_IL_PRIV, bits, 0); }
+        if (bits != last) {
+            last = bits;
+            { std::lock_guard<std::mutex> l(g_privMx); g_privName[0] = names[0]; g_privName[1] = names[1]; }
+            if (g_wnd) PostMessageW(g_wnd, WM_IL_PRIV, bits, 0);
+        }
         WaitForMultipleObjects(2, ev, FALSE, INFINITE);
         Sleep(150);  // o app grava início/fim em seguida: lê uma vez só
     }
@@ -750,7 +782,7 @@ struct DropTarget : IDropTarget {
     ULONG STDMETHODCALLTYPE Release() override { return 1; }
     HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* d, DWORD, POINTL, DWORD* eff) override {
         FORMATETC fe{ CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
-        files = d && d->QueryGetData(&fe) == S_OK;
+        files = g_featShelf && d && d->QueryGetData(&fe) == S_OK;  // Estante desligada: o arrasto não abre a ilha
         *eff = files ? DROPEFFECT_COPY : DROPEFFECT_NONE;
         if (files) {
             g_dragIn = true;
@@ -772,7 +804,7 @@ struct DropTarget : IDropTarget {
         *eff = DROPEFFECT_NONE;
         FORMATETC fe{ CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
         STGMEDIUM sm{};
-        if (d && SUCCEEDED(d->GetData(&fe, &sm))) {
+        if (d && g_featShelf && SUCCEEDED(d->GetData(&fe, &sm))) {
             if (HDROP hd = (HDROP)GlobalLock(sm.hGlobal)) {
                 UINT n = DragQueryFileW(hd, 0xFFFFFFFF, nullptr, 0);
                 for (UINT i = 0; i < n; i++) {
@@ -804,7 +836,7 @@ struct FaixaTarget : IDropTarget {
         FORMATETC fe{ CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
         bool files = d && d->QueryGetData(&fe) == S_OK;
         *eff = files ? DROPEFFECT_COPY : DROPEFFECT_NONE;
-        if (files && (!g_on || g_style == S_AVISO)) {  // desligada, ou no estilo "Só quando houver algo"
+        if (files && g_featShelf && (!g_on || g_style == S_AVISO)) {  // desligada, ou no estilo "Só quando houver algo"
             if (!g_on) g_temp = true;
             KillTimer(g_wnd, TM_TEMPOFF);
             Log(L"ilha: arquivo arrastado até o topo com a Ilha desligada: abre a Estante");
@@ -956,6 +988,17 @@ void CopyText(const std::wstring& s) {
 
 // ================= o que a ilha mostra
 bool ShowsMedia() { return g_m.has && (g_m.playing || g_pauseHold); }
+int ActivePriv() { return g_priv & ((g_featMic ? 1 : 0) | (g_featCam ? 2 : 0)); }  // só os indicadores ligados
+bool TabOk(int t) {
+    switch (t) {
+    case TAB_HOME: return true;
+    case TAB_TIMER: return g_featTimer;
+    case TAB_CLIP: return g_featClip;
+    case TAB_SHELF: return g_featShelf;
+    case TAB_STATS: return g_featStats;
+    default: return false;
+    }
+}
 bool Notch() { return g_style == S_NOTCH; }
 float HeadH() { return Notch() ? g_barPt : 28.f; }   // cabeçalho das abas (no notch, a própria altura da barra)
 float TopOff() { return Notch() ? 0.f : std::max(0.f, (g_barPt - PILL_H) / 2); }
@@ -966,9 +1009,9 @@ Mode Want() {
     if (g_peekOn) return M_PEEK;
     if (g_hudOn) return M_HUD;
     if (g_openOn) return M_OPEN;
-    if (ShowsMedia()) return M_MEDIA;
-    if (g_tRun) return M_TIMER;
-    if (g_style == S_AVISO && !g_priv) return M_HIDDEN;
+    if (g_featMedia && ShowsMedia()) return M_MEDIA;
+    if (g_featTimer && g_tRun) return M_TIMER;
+    if (g_style == S_AVISO && !ActivePriv()) return M_HIDDEN;
     return M_IDLE;
 }
 
@@ -984,7 +1027,7 @@ bool g_letraOn = true;
 std::wstring g_letraT, g_letraA;  // a faixa cuja letra já foi pedida
 float LetraH() { return (g_letraOn && g_m.has && letra::Tem()) ? 24.f : 0.f; }
 Size SizeOf(Mode m) {
-    float priv = g_priv ? 16.f : 0.f;  // ponto verde/laranja na ponta direita
+    float priv = ActivePriv() ? 16.f : 0.f;  // ponto verde/laranja na ponta direita
     if (Notch()) {
         const float H = g_barPt;
         if (liquid::Leopard()) {  // o HUD do 10.5 pendurado reto da barra (sem as orelhas do entalhe moderno), cantos de painel 6/10
@@ -1020,17 +1063,18 @@ Size SizeOf(Mode m) {
 }
 
 void UpdateTimers() {
-    bool eq = g_shown && g_m.has && (g_mode == M_MEDIA || (g_mode == M_OPEN && g_tab == TAB_HOME)) &&
+    bool eq = g_shown && g_featMedia && g_m.has && (g_mode == M_MEDIA || (g_mode == M_OPEN && g_tab == TAB_HOME)) &&
               (g_m.playing || std::any_of(std::begin(g_bars), std::end(g_bars), [](float b) { return std::fabs(b - 0.18f) > 0.01f; }));
     if (eq) SetTimer(g_wnd, TM_EQ, 33, nullptr); else KillTimer(g_wnd, TM_EQ);
     bool tick = g_shown && g_tRun && (g_mode == M_TIMER || g_mode == M_MEDIA || (g_mode == M_OPEN && g_tab == TAB_TIMER));
     if (g_tRun && !g_tPaused) SetTimer(g_wnd, TM_TICK, 250, nullptr);  // corre mesmo escondido: precisa avisar ao acabar
     else KillTimer(g_wnd, TM_TICK);
     (void)tick;
-    if (g_shown && g_mode == M_OPEN && g_tab == TAB_STATS) {
+    if (g_shown && g_mode == M_OPEN && g_tab == TAB_STATS && g_featStats) {
         if (g_st.cpu.empty() && !g_lastKern) SampleStats();
         SetTimer(g_wnd, TM_STATS, 1000, nullptr);
     } else KillTimer(g_wnd, TM_STATS);
+    if (g_shown && g_hasBattery) SetTimer(g_wnd, TM_BATT, 30000, nullptr); else KillTimer(g_wnd, TM_BATT);
 }
 
 void Place() {
@@ -1072,6 +1116,7 @@ bool FullOnPrimary();
 void Update() {
     if (!g_wnd) return;
     Mode m = Want();
+    if (m == M_OPEN && !TabOk(g_tab)) g_tab = TAB_HOME;  // o recurso da aba foi desligado em Personalizar
     // ia aparecer do nada: confere antes se não há jogo exclusivo/apresentação (a tela cheia sem borda fica à mostra)
     if (m != M_HIDDEN && !g_shown && FullOnPrimary()) { g_full = true; Log(L"ilha: tela cheia, some"); m = M_HIDDEN; }
     double now = anim::Now();
@@ -1204,9 +1249,10 @@ void DrawBars(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F r) {
 }
 
 void DrawPrivDot(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b) {
-    if (!g_priv) return;
+    int pv = ActivePriv();
+    if (!pv) return;
     float cy = (b.top + b.bottom) / 2, x = b.right - 13;
-    br->SetColor(g_priv & 2 ? GREEN : ORANGE);  // câmera ganha (verde); só o microfone, laranja
+    br->SetColor(pv & 2 ? GREEN : ORANGE);  // câmera ganha (verde); só o microfone, laranja
     dc->FillEllipse(D2D1::Ellipse({ x, cy }, 3.2f, 3.2f), br);
 }
 
@@ -1293,6 +1339,7 @@ void DrawHeader(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b)
     float H = HeadH(), cy = b.top + H / 2 + (Notch() ? 0 : 2);
     float x = b.left + 12;
     for (int i = 0; i < TAB_N; i++) {
+        if (!TabOk(i)) continue;  // recurso desligado em Personalizar: a aba não aparece
         D2D1_RECT_F r = D2D1::RectF(x, cy - 9, x + 24, cy + 9);
         bool on = g_tab == i;
         if (on && g_theme == TH_LEOPARD) {  // o segmento escolhido em gel azul Aqua
@@ -1309,9 +1356,78 @@ void DrawHeader(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b)
         x += 27;
     }
     D2D1_RECT_F gr = D2D1::RectF(b.right - 12 - 22, cy - 9, b.right - 12, cy + 9);
+    float rightLimit = gr.left - 6;
+    // bateria: porcentagem e estado (carregando/full) quando o aparelho tem bateria e o recurso está ligado
+    if (g_hasBattery && g_featBat) {
+        wchar_t pct[16]; swprintf_s(pct, L"%d%%", g_batPct);
+        D2D1_COLOR_F c = g_batAC ? GREEN : g_batPct <= 20 ? RED : WHITE;
+        D2D1_RECT_F tr = D2D1::RectF(rightLimit - 36, cy - 8, rightLimit, cy + 8);
+        Text(dc, br, pct, g_tfSmallR, tr, c);
+        Glyph(dc, br, g_batAC ? 0xE83E : 0xE83F, g_tfIconS, D2D1::RectF(tr.left - 20, cy - 9, tr.left - 2, cy + 9), c);
+        rightLimit = tr.left - 26;
+    }
+    // microfone/câmera em uso: o ícone colorido e o app (quando o registro informa)
+    int pv = ActivePriv();
+    if (pv) {
+        float px = rightLimit;
+        for (int k = 1; k >= 0; k--) {
+            if (!(pv & (1 << k))) continue;
+            D2D1_COLOR_F c = k ? GREEN : ORANGE;
+            Glyph(dc, br, k ? 0xE722 : 0xE720, g_tfIconS, D2D1::RectF(px - 18, cy - 9, px, cy + 9), c);
+            px -= 19;
+        }
+        rightLimit = px - 2;
+        std::wstring nm;
+        if ((pv & 1) && !g_privUiName[0].empty()) nm = g_privUiName[0];
+        if ((pv & 2) && !g_privUiName[1].empty()) nm = nm.empty() ? g_privUiName[1] : nm + L" · " + g_privUiName[1];
+        if (!nm.empty() && rightLimit - (x + 6) > 30) Text(dc, br, nm, g_tfSmall, D2D1::RectF(x + 6, cy - 9, rightLimit, cy + 9), GRAY);
+    }
     if (Hover(H_GEAR)) Chip(dc, br, gr, ChipR(18), 1);
     Glyph(dc, br, 0xE713, g_tfIconS, gr, GRAY);
     AddHit(H_GEAR, gr);
+}
+
+// trilho de volume e brilho no corpo aberto: dois sliders verticais, o valor em % e o ícone (mudo / brilho)
+void DrawRail(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b, float y0) {
+    if (!g_volOn && !g_featBri) return;
+    D2D1_RECT_F box = D2D1::RectF(b.right - RAIL_W + 2, y0 - 2, b.right - 6, y0 + BODY_H - 10);
+    Chip(dc, br, box, g_theme == TH_LEOPARD ? 6.f : 12.f, 0);
+    float top = y0 + 8, bot = y0 + 56;
+    auto slider = [&](float cx, float val, bool enabled, HitId id, D2D1_RECT_F& track) {
+        track = D2D1::RectF(cx - 2, top, cx + 2, bot);
+        br->SetColor(InkAlpha(enabled ? 0.22f : 0.08f));
+        dc->FillRoundedRectangle(D2D1::RoundedRect(track, 2, 2), br);
+        if (!enabled) return;
+        float h = std::max(4.f, (bot - top) * std::clamp(val, 0.f, 1.f));
+        D2D1_RECT_F fill = D2D1::RectF(cx - 2, bot - h, cx + 2, bot);
+        bool active = Hover(id) || (g_dragVal >= 0 && ((id == H_VOLTRACK && g_dragVal == 0) || (id == H_BRIGHTTRACK && g_dragVal == 1)));
+        br->SetColor(active ? WHITE : D2D1::ColorF(1, 1, 1, 0.88f));
+        dc->FillRoundedRectangle(D2D1::RoundedRect(fill, 2, 2), br);
+        dc->FillEllipse(D2D1::Ellipse({ cx, bot - h }, active ? 5.5f : 4.5f, active ? 5.5f : 4.5f), br);
+        AddHit(id, D2D1::RectF(cx - 12, top - 4, cx + 12, bot + 4));
+    };
+    float cxV = b.right - 22, cxB = cxV - 26;
+    g_volTrack = {}; g_briTrack = {};
+    if (g_featBri) {
+        bool ok = hw::BrightAvailable();
+        slider(cxB, g_briLvl, ok, H_BRIGHTTRACK, g_briTrack);
+        bool recent = anim::Now() - g_briAt < 900;
+        std::wstring bs = ok ? std::to_wstring((int)std::lround(g_briLvl * 100)) + L"%" : L"—";
+        Text(dc, br, bs, g_tfSmallC, D2D1::RectF(cxB - 14, bot + 2, cxB + 14, bot + 16), ok && (recent || Hover(H_BRIGHTTRACK)) ? WHITE : GRAY);
+        Glyph(dc, br, 0xE706, g_tfIconS, D2D1::RectF(cxB - 11, y0 + 76, cxB + 11, y0 + 94), ok ? (recent ? WHITE : D2D1::ColorF(1, 1, 1, 0.85f)) : GRAY2);
+    }
+    if (g_volOn) {
+        bool ok = g_audioOk;
+        slider(cxV, g_volMute ? 0.f : g_volLvl, ok, H_VOLTRACK, g_volTrack);
+        bool recent = anim::Now() - g_volAt < 900;
+        std::wstring vs = ok ? std::to_wstring((int)std::lround((g_volMute ? 0.f : g_volLvl) * 100)) + L"%" : L"—";
+        Text(dc, br, vs, g_tfSmallC, D2D1::RectF(cxV - 16, bot + 2, cxV + 16, bot + 16), recent || Hover(H_VOLMUTE) ? WHITE : GRAY);
+        D2D1_RECT_F mr = D2D1::RectF(cxV - 13, y0 + 74, cxV + 13, y0 + 96);
+        if (Hover(H_VOLMUTE) || g_pressHit == H_VOLMUTE) Chip(dc, br, mr, ChipR(20), g_pressHit == H_VOLMUTE ? 2.f : 1.f);
+        wchar_t g = !ok || g_volMute || g_volLvl < 0.005f ? 0xE74F : g_volLvl < 0.34f ? 0xE993 : g_volLvl < 0.67f ? 0xE994 : 0xE995;
+        Glyph(dc, br, g, g_tfIconS, D2D1::RectF(cxV - 10, y0 + 76, cxV + 10, y0 + 94), !ok ? GRAY2 : g_volMute ? GRAY : WHITE);
+        if (ok) AddHit(H_VOLMUTE, mr);
+    }
 }
 
 // o player do Atoll (modo minimalista), nas proporções da captura do projeto: capa 40 pt a 14 pt da borda,
@@ -1319,6 +1435,10 @@ void DrawHeader(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b)
 // capa; 5 botões a 50 pt um do outro
 void DrawHome(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b, float y0) {
     const float L = b.left + 14, R = b.right - 16;
+    if (!g_featMedia) {  // controles de mídia desligados em Personalizar: eles não aparecem
+        Text(dc, br, Tr(L"Controles de mídia desativados"), g_tfSmallC, D2D1::RectF(L, y0 + 36, R, y0 + 56), GRAY);
+        return;
+    }
     D2D1_RECT_F art = D2D1::RectF(L, y0, L + 40, y0 + 40);
     DrawArt(dc, br, art, g_theme == TH_LEOPARD ? 4.f : g_theme == TH_GOLDEN ? 11.f : 9.f);
     if (g_theme == TH_LEOPARD) {
@@ -1607,7 +1727,7 @@ void DrawContent(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, Mode m, doubl
     float inset = Notch() ? SizeOf(m).rt : 0;  // no notch, as orelhas ficam fora do corpo
     b.left += inset; b.right -= inset;
     float closedH = Notch() ? g_barPt : PILL_H, cy = b.top + closedH / 2;
-    float wingL = b.left + (Notch() ? 6 : 4), wingR = b.right - (Notch() ? 8 : 7) - (g_priv ? 18 : 0);
+    float wingL = b.left + (Notch() ? 6 : 4), wingR = b.right - (Notch() ? 8 : 7) - (ActivePriv() ? 18 : 0);
     D2D1_RECT_F closedBox = D2D1::RectF(b.left, b.top, b.right - (Notch() ? 2 : 0), b.top + closedH);
     switch (m) {
     case M_IDLE:
@@ -1632,10 +1752,12 @@ void DrawContent(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, Mode m, doubl
             const float v = g_mute ? 0 : g_vol;
             const wchar_t* s = g_mute || v < 0.001f ? L"speaker.slash.fill" : v < 0.34f ? L"speaker.wave.1.fill" : v < 0.67f ? L"speaker.wave.2.fill" : L"speaker.wave.3.fill";
             Sym(dc, br, s, D2D1::RectF(wingL + 2, cy - 5.5f, wingL + 19, cy + 5.5f), WHITE);
-            DrawProgressT(dc, br, D2D1::RectF(std::max(rr - 120, wingL + 28), cy - 2, rr, cy + 2), v);
-        } else if (g_hud == HUD_BRI) {  // brilho da tela do notebook (issue #39): o sol e a barra, como o volume
+            DrawProgressT(dc, br, D2D1::RectF(std::max(rr - 118, wingL + 26), cy - 2, rr - 38, cy + 2), v);
+            Text(dc, br, std::to_wstring((int)std::lround(v * 100)) + L"%", g_tfSmallR, D2D1::RectF(rr - 34, cy - 8, rr, cy + 8), WHITE);
+        } else if (g_hud == HUD_BRI) {  // brilho da tela (embutida via WMI ou monitor com DDC/CI): o sol, a barra e a porcentagem
             Sym(dc, br, g_bri < 0.5f ? L"sun.min" : L"sun.max.fill", D2D1::RectF(wingL + 2, cy - 7, wingL + 16, cy + 7), WHITE);
-            DrawProgressT(dc, br, D2D1::RectF(std::max(rr - 120, wingL + 28), cy - 2, rr, cy + 2), g_bri);
+            DrawProgressT(dc, br, D2D1::RectF(std::max(rr - 118, wingL + 26), cy - 2, rr - 38, cy + 2), g_bri);
+            Text(dc, br, std::to_wstring((int)std::lround(g_bri * 100)) + L"%", g_tfSmallR, D2D1::RectF(rr - 34, cy - 8, rr, cy + 8), WHITE);
         } else if (g_hud == HUD_CAPS) {
             Glyph(dc, br, 0xE765, g_tfIconS, D2D1::RectF(wingL, cy - 9, wingL + 22, cy + 9), g_caps ? GREEN : GRAY);
             Text(dc, br, g_caps ? Tr(L"Caps Lock") : Tr(L"Caps Lock desligado"), g_tfWingR, D2D1::RectF(rr - 130, cy - 8, rr, cy + 8), g_caps ? GREEN : GRAY);
@@ -1689,6 +1811,9 @@ void DrawContent(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, Mode m, doubl
         DrawHeader(dc, br, b);
         if (eh < 1) dc->PopLayer();
         float y0 = b.top + HeadH() + (Notch() ? 2 : 4);
+        bool rail = g_volOn || g_featBri;
+        D2D1_RECT_F bc = b;
+        if (rail) bc.right -= RAIL_W;  // o corpo das abas não invade o trilho de volume/brilho
         // o corpo entra descendo 8 pt e crescendo de 96% (o "blurReplace" do Atoll sem o desfoque) e, ao trocar de aba,
         // deslizando para o lado
         float eb = anim::EaseOut(std::clamp((float)((t - 70) / 230), 0.f, 1.f));
@@ -1701,13 +1826,14 @@ void DrawContent(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, Mode m, doubl
             dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), e), nullptr);
         }
         switch (g_tab) {
-        case TAB_HOME: DrawHome(dc, br, b, y0); break;
-        case TAB_TIMER: DrawTimer(dc, br, b, y0); break;
-        case TAB_CLIP: DrawClip(dc, br, b, y0); break;
-        case TAB_SHELF: DrawShelf(dc, br, b, y0); break;
-        case TAB_STATS: DrawStats(dc, br, b, y0); break;
+        case TAB_HOME: DrawHome(dc, br, bc, y0); break;
+        case TAB_TIMER: DrawTimer(dc, br, bc, y0); break;
+        case TAB_CLIP: DrawClip(dc, br, bc, y0); break;
+        case TAB_SHELF: DrawShelf(dc, br, bc, y0); break;
+        case TAB_STATS: DrawStats(dc, br, bc, y0); break;
         default: break;
         }
+        if (rail) DrawRail(dc, br, b, y0);  // dentro da mesma camada: entra junto com o corpo (mesma animação)
         if (e < 1) { dc->PopLayer(); dc->SetTransform(old); }
         break;
     }
@@ -2151,6 +2277,32 @@ void SetTab(int t) {
     UpdateTimers();
 }
 
+// lê o volume real do Windows (WASAPI) e guarda para o trilho/HUD
+void SyncVol() {
+    g_audioOk = hw::AudioState(g_volLvl, g_volMute);
+    if (g_audioOk) { g_vol = g_volLvl; g_mute = g_volMute; }
+}
+void ApplyVol(float v, bool unmute) {
+    v = std::clamp(v, 0.f, 1.f);
+    if (hw::AudioSet(v, unmute && v > 0.001f)) g_audioOk = true;
+    SyncVol();
+    g_vol = g_volLvl; g_mute = g_volMute;
+    g_volAt = anim::Now();
+    if (g_mode == M_OPEN && !g_running) Paint();
+}
+void ApplyBri(float v) {
+    v = std::clamp(v, 0.f, 1.f);
+    if (hw::BrightAvailable()) hw::BrightSet((int)std::lround(v * 100));
+    g_briLvl = v; g_bri = v; g_briAt = anim::Now();
+    if (g_mode == M_OPEN && !g_running) Paint();
+}
+bool SliderValue(HitId id, D2D1_POINT_2F p, float& out) {
+    D2D1_RECT_F t = id == H_VOLTRACK ? g_volTrack : g_briTrack;
+    if (t.bottom - t.top < 1) return false;
+    out = std::clamp((t.bottom - p.y) / (t.bottom - t.top), 0.f, 1.f);
+    return true;
+}
+
 void ClickHit(const Hit& h, D2D1_POINT_2F p) {
     switch (h.id) {
     case H_TAB: SetTab(h.arg); break;
@@ -2165,6 +2317,13 @@ void ClickHit(const Hit& h, D2D1_POINT_2F p) {
         if (menubar::SoundIcon(&r)) som::Toggle(r); else shell::OpenSettings(L"som");
         break;
     }
+    case H_VOLMUTE: {
+        hw::AudioSetMute(!g_volMute);
+        SyncVol();
+        g_volAt = anim::Now();
+        break;
+    }
+    case H_VOLTRACK: case H_BRIGHTTRACK: break;  // arrastados direto no mouse (WM_LBUTTONDOWN / WM_MOUSEMOVE)
     case H_SEEK: {
         float f = std::clamp((p.x - h.r.left) / (h.r.right - h.r.left), 0.f, 1.f);
         g_m.pos = f * g_m.len; g_m.at = anim::Now();
@@ -2227,20 +2386,30 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (!g_running) Paint();
         return 0;
     }
-    case WM_IL_PRIV:
+    case WM_IL_PRIV: {
         // o registro (thread da vigia, w) ou a bandeja (l = 1: só relê o ícone do Windows)
         if (!l) g_privReg = (int)w;
-        w = g_privReg | tray::PrivacyBits();
-        if ((int)w != g_priv) {
-            g_priv = (int)w; Log(L"ilha: microfone %d câmera %d", g_priv & 1, (g_priv >> 1) & 1);
+        int nw = g_privReg | tray::PrivacyBits();
+        { std::lock_guard<std::mutex> k(g_privMx); g_privUiName[0] = g_privName[0]; g_privUiName[1] = g_privName[1]; }
+        int oldPv = ActivePriv();
+        if (nw != g_priv) {
+            g_priv = nw; Log(L"ilha: microfone %d câmera %d", g_priv & 1, (g_priv >> 1) & 1);
             menubar::Update();  // a bolinha da barra de menus (issue #8)
-            Update(); if (!g_running) Paint();
         }
+        if (g_mode != M_HIDDEN) { if (ActivePriv() != oldPv) Update(); }
+        if (!g_running && g_shown) Paint();
         return 0;
+    }
+    case WM_IL_HW: {  // hardware.cpp: o brilho foi lido ou aplicado em segundo plano
+        int bv = hw::BrightValue();
+        if (bv >= 0) { g_briLvl = bv / 100.f; g_bri = g_briLvl; }
+        if (g_mode == M_OPEN && !g_running) Paint();
+        return 0;
+    }
     case WM_IL_DOWN: {
         std::wstring* p = (std::wstring*)l;
         std::wstring full = *p; delete p;
-        if (g_on && !g_full) {
+        if (g_on && !g_full && g_featDown) {
             Peek pk;
             pk.title = Tr(L"Download concluído");
             pk.sub = full.substr(full.find_last_of(L'\\') + 1);
@@ -2258,7 +2427,9 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         } else if (!w) { KillTimer(h, TM_ARRASTO); if (g_faixa && IsWindowVisible(g_faixa)) ShowWindow(g_faixa, SW_HIDE); }
         return 0;
     case WM_IL_BRI:  // brilho.cpp: o brilho da tela mudou (teclas do notebook, Windows); arrastando na Central não mostra
-        if (g_on && g_volOn && !g_full && !g_peekOn && g_mode != M_OPEN && !central::IsOpen()) { g_bri = std::clamp((int)w, 0, 100) / 100.f; ShowHud(HUD_BRI, 1500); }
+        if ((int)w >= 0 && (int)w <= 100) { g_briLvl = (int)w / 100.f; g_bri = g_briLvl; }
+        if (g_on && g_featBri && !g_full && !g_peekOn && g_mode != M_OPEN && !central::IsOpen()) { g_bri = std::clamp((int)w, 0, 100) / 100.f; ShowHud(HUD_BRI, 1500); }
+        else if (g_mode == M_OPEN && !g_running) Paint();
         return 0;  // o Windows ainda não trocou o estado da tecla
     case WM_CLIPBOARDUPDATE:
         if (g_selfCopy) { g_selfCopy = false; return 0; }
@@ -2279,13 +2450,14 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_POWERBROADCAST:
         if (w == PBT_APMPOWERSTATUSCHANGE && g_on) {
             SYSTEM_POWER_STATUS ps{};
-            if (GetSystemPowerStatus(&ps) && !(ps.BatteryFlag & 128) && ps.BatteryLifePercent <= 100) {
+            if (GetSystemPowerStatus(&ps) && !(ps.BatteryFlag & 128) && ps.BatteryFlag != 255 && ps.BatteryLifePercent <= 100) {
                 bool ac = ps.ACLineStatus == 1;
                 int pct = ps.BatteryLifePercent;
                 bool low = !ac && (pct == 20 || pct == 10 || pct == 5) && pct != g_batPct;
-                if (ac != g_batAC || low) { g_batAC = ac; g_batPct = pct; ShowHud(HUD_BAT, 2500); }
-                g_batPct = pct;
-            }
+                if (ac != g_batAC || low) { g_batAC = ac; g_batPct = pct; if (g_featBat) ShowHud(HUD_BAT, 2500); }
+                g_hasBattery = true; g_batAC = ac; g_batPct = pct;
+                if (g_mode == M_OPEN && !g_running) Paint();
+            } else g_hasBattery = false;
         }
         return TRUE;
     case WM_TIMER:
@@ -2293,9 +2465,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case TM_FULL: KillTimer(h, TM_FULL); g_fullPendente = false; g_fullChecado = 0; ilha::SetFullscreen(bloqueio::Active(), g_fsApp); break;
         case TM_CLIP: KillTimer(h, TM_CLIP); ReadClipboard(); if (g_mode == M_OPEN && g_tab == TAB_CLIP && !g_running) Paint(); break;
         case TM_EQ: StepBars(); if (!g_running) Paint(); UpdateTimers(); break;
-        case TM_HOVER: KillTimer(h, TM_HOVER); if (g_hoverIn && g_mode != M_OPEN && g_mode != M_PEEK) { if (g_mode == M_TIMER) g_tab = TAB_TIMER; g_openOn = true; Update(); } break;
+        case TM_HOVER: KillTimer(h, TM_HOVER); if (g_hoverIn && g_mode != M_OPEN && g_mode != M_PEEK) { if (g_mode == M_TIMER && g_featTimer) g_tab = TAB_TIMER; g_openOn = true; Update(); } break;
         case TM_LEAVE: KillTimer(h, TM_LEAVE); if (!g_hoverIn && !g_dragIn) { Log(L"ilha: ponteiro saiu, fecha"); Close(); if (g_peekOn) SetTimer(h, TM_PEEK, 1500, nullptr); if (g_temp) SetTimer(h, TM_TEMPOFF, 700, nullptr); } break;
         case TM_TEMPOFF: KillTimer(h, TM_TEMPOFF); if (g_temp && !g_openOn && !g_dragIn && !g_hoverIn) { g_temp = false; Update(); } break;
+        case TM_BATT: RefreshBattery(); if (g_mode == M_OPEN && !g_running) Paint(); break;
         case TM_ARRASTO: {  // botão apertado: andou um pouco (arrasto) e ainda está apertado? A faixa espera o arquivo no topo
             bool ainda = GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) < 0;
             POINT p; GetCursorPos(&p);
@@ -2310,7 +2483,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case TM_STATS: SampleStats(); if (!g_running) Paint(); break;
         case TM_OLA: {  // o "olá" ao ligar: uma vez por sessão do Windows (o Shell reiniciando não repete)
             KillTimer(h, TM_OLA);
-            if (!g_on || shell::Setting(L"ilha_ola", L"1") == L"0" || GlobalFindAtomW(L"WacOS.IlhaOla")) break;
+            if (!g_on || !g_featOla || GlobalFindAtomW(L"WacOS.IlhaOla")) break;
             static int tentativas;
             if (g_full || g_peekOn || g_hudOn || g_mode == M_OPEN || g_hoverIn) {  // ocupada (aberta, aviso, tela cheia): tenta de novo por até 1 min
                 if (++tentativas < 30) SetTimer(h, TM_OLA, 2000, nullptr);
@@ -2339,7 +2512,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 KillTimer(h, TM_TICK);
                 shell::Sound(L"Glass");
                 Log(L"ilha: timer concluído");
-                if (g_on) {
+                if (g_on && g_featTimer) {
                     Peek pk; pk.title = Tr(L"Timer concluído"); pk.sub = Clock(g_tTotal / 1000);
                     pk.glyph = 0xE916; pk.color = ORANGE;
                     ShowPeek(pk, 6000);
@@ -2349,6 +2522,22 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         return 0;
     case WM_MOUSEWHEEL:
+        // ponteiro sobre a ilha: a roda muda o volume do sistema e atualiza o slider/HUD na hora (não rola a janela de baixo)
+        if (g_on && !g_full && g_volOn && g_hoverIn && g_mode != M_PEEK) {
+            int delta = GET_WHEEL_DELTA_WPARAM(w);
+            if (delta) {
+                SyncVol();
+                float step = 0.05f * (float)delta / WHEEL_DELTA;
+                float nl = std::clamp((g_volMute ? 0.f : g_volLvl) + step, 0.f, 1.f);
+                if (hw::AudioSet(nl, delta > 0)) { g_volLvl = nl; if (delta > 0) g_volMute = false; g_audioOk = true; }
+                SyncVol();
+                g_vol = g_volLvl; g_mute = g_volMute;
+                g_volAt = anim::Now();
+                if (g_mode == M_OPEN) { if (!g_running) Paint(); }
+                else if (!g_peekOn) ShowHud(HUD_VOL, 1500);
+                return 0;
+            }
+        }
         if (g_mode == M_OPEN && g_tab == TAB_CLIP && (int)g_clips.size() > CLIP_ROWS) {
             int top = std::clamp(g_clipTop - GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA, 0, (int)g_clips.size() - CLIP_ROWS);
             if (top != g_clipTop) { g_clipTop = top; if (!g_running) Paint(); }
@@ -2364,6 +2553,12 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (g_hoverOpen && g_mode != M_OPEN && g_mode != M_PEEK && g_mode != M_HUD) SetTimer(h, TM_HOVER, 200, nullptr);  // Atoll: passar o ponteiro abre
         }
         KillTimer(h, TM_LEAVE);
+        if (g_dragVal >= 0 && (w & MK_LBUTTON) && g_mode == M_OPEN) {  // arrastando o volume ou o brilho
+            float f;
+            if (g_dragVal == 0 && g_volOn && SliderValue(H_VOLTRACK, p, f)) ApplyVol(f, true);
+            else if (g_dragVal == 1 && g_featBri && hw::BrightAvailable() && SliderValue(H_BRIGHTTRACK, p, f)) ApplyBri(f);
+            return 0;
+        }
         // arrastar um arquivo da Estante para fora
         if (g_pressHit == H_SHELF && (w & MK_LBUTTON) && (std::abs(GET_X_LPARAM(l) - g_pressPt.x) > 5 || std::abs(GET_Y_LPARAM(l) - g_pressPt.y) > 5)) {
             int i = g_pressArg;
@@ -2387,6 +2582,16 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (g_peekOn) SetTimer(h, TM_PEEK, 1500, nullptr);
         return 0;
     case WM_LBUTTONDOWN: {
+        if (g_mode == M_OPEN) {  // slider vertical de volume/brilho: pega na hora e arrasta com o mouse capturado
+            const Hit* sh = HitAt(Pt(l));
+            if (sh && (sh->id == H_VOLTRACK || sh->id == H_BRIGHTTRACK)) {
+                D2D1_POINT_2F sp = Pt(l);
+                float f = 0;
+                bool vol = sh->id == H_VOLTRACK;
+                if (vol && g_volOn && SliderValue(H_VOLTRACK, sp, f)) { g_dragVal = 0; g_pressHit = H_NONE; ApplyVol(f, true); SetCapture(h); return 0; }
+                if (!vol && g_featBri && hw::BrightAvailable() && SliderValue(H_BRIGHTTRACK, sp, f)) { g_dragVal = 1; g_pressHit = H_NONE; ApplyBri(f); SetCapture(h); return 0; }
+            }
+        }
         const Hit* ht = g_mode == M_OPEN ? HitAt(Pt(l)) : nullptr;
         g_pressHit = ht ? ht->id : H_NONE; g_pressArg = ht ? ht->arg : -1;
         g_pressPt = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
@@ -2395,6 +2600,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_LBUTTONUP: {
         D2D1_POINT_2F p = Pt(l);
+        g_dragVal = -1;
         HitId pressed = g_pressHit; int parg = g_pressArg;
         g_pressHit = H_NONE;
         if (GetCapture() == h) ReleaseCapture();
@@ -2471,6 +2677,13 @@ void MakeFonts() {
     g_tfIconL = Fmt(20, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, true);
 }
 
+void RefreshBattery() {
+    SYSTEM_POWER_STATUS ps{};
+    if (GetSystemPowerStatus(&ps) && !(ps.BatteryFlag & 128) && ps.BatteryFlag != 255 && ps.BatteryLifePercent <= 100) {
+        g_hasBattery = true; g_batAC = ps.ACLineStatus == 1; g_batPct = ps.BatteryLifePercent;
+    } else g_hasBattery = false;  // desktop ou sem bateria: nada aparece
+}
+
 }  // namespace
 
 bool ilha::Create(HINSTANCE hi) {
@@ -2499,8 +2712,9 @@ bool ilha::Create(HINSTANCE hi) {
     if (g_back) apps::ours.push_back(g_back);
     g_theme = ThemeNow();
     MakeFonts();
-    SYSTEM_POWER_STATUS ps{};
-    if (GetSystemPowerStatus(&ps) && !(ps.BatteryFlag & 128)) { g_hasBattery = true; g_batAC = ps.ACLineStatus == 1; g_batPct = ps.BatteryLifePercent; }
+    RefreshBattery();
+    hw::BrightInit(g_wnd, WM_IL_HW);  // descobre o suporte a brilho em segundo plano
+    SyncVol();
     ShelfLoad();
     RegisterDragDrop(g_wnd, &g_dropTgt);
     {   // a faixa invisível do arrasto com a Ilha desligada (issue #40)
@@ -2527,6 +2741,17 @@ void ilha::Reload() {
     g_copyOn = shell::Setting(L"ilha_copiado", L"1") != L"0";
     g_hoverOpen = shell::Setting(L"ilha_passar", L"1") != L"0";
     g_deslocPt = std::clamp((float)_wtof(shell::Setting(L"ilha_desloc", L"0").c_str()), -200.f, 200.f);
+    g_featMedia = shell::Setting(L"ilha_media", L"1") != L"0";
+    g_featTimer = shell::Setting(L"ilha_timer", L"1") != L"0";
+    g_featShelf = shell::Setting(L"ilha_estante", L"1") != L"0";
+    g_featStats = shell::Setting(L"ilha_sistema", L"1") != L"0";
+    g_featBri = shell::Setting(L"ilha_brilho", L"1") != L"0";
+    g_featBat = shell::Setting(L"ilha_bateria", L"1") != L"0";
+    g_featMic = shell::Setting(L"ilha_microfone", L"1") != L"0";
+    g_featCam = shell::Setting(L"ilha_camera", L"1") != L"0";
+    g_featDown = shell::Setting(L"ilha_downloads", L"1") != L"0";
+    g_featOla = shell::Setting(L"ilha_ola", L"1") != L"0";
+    g_featClip = shell::Setting(L"ilha_transferencia", L"1") != L"0";
     g_letraOn = shell::Setting(L"ilha_letra", L"0") == L"1";  // desligada até a pessoa pedir (a busca usa a internet)
     bool wasGlass = UseGlass();
     g_glassOn = shell::Setting(L"ilha_vidro", L"0") == L"1";
@@ -2560,7 +2785,11 @@ void ilha::Reload() {
         else if (g_back) ShowWindow(g_back, SW_HIDE);
     }
     if (!g_volOn && g_hud == HUD_VOL) g_hudOn = false;
-    if (!g_notesOn) g_peekOn = false;
+    if (!g_featBri && g_hud == HUD_BRI) g_hudOn = false;
+    if (!g_notesOn && !g_featTimer) g_peekOn = false;
+    if (!TabOk(g_tab)) g_tab = TAB_HOME;
+    SyncVol();
+    { int bv = hw::BrightValue(); if (bv >= 0) { g_briLvl = bv / 100.f; g_bri = g_briLvl; } }
     Place();
     Update();
     if (g_shown) {
@@ -2635,6 +2864,7 @@ bool ilha::Notificacao(const std::wstring& app, const std::wstring& title, const
 }
 
 bool ilha::Volume(float level, bool mute) {
+    g_volLvl = std::clamp(level, 0.f, 1.f); g_volMute = mute; g_audioOk = true; g_volAt = anim::Now();
     if (!g_wnd || !g_on || !g_volOn || g_full || g_peekOn) return false;
     g_vol = level; g_mute = mute;
     ShowHud(HUD_VOL, 1500);

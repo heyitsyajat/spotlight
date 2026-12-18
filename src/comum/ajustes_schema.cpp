@@ -38,6 +38,18 @@ const SchemaEntry g_schema[] = {
     { L"ilha_opacidade", Type::Float, L"0.9", L"Opacidade da Ilha", {}, 0, 100, L"ilha", false },
     { L"ilha_vidro", Type::Bool, L"1", L"Vidro na Ilha", {}, INT_MIN, INT_MAX, L"ilha", false },
     { L"volume_mac", Type::Bool, L"1", L"Teclas de volume → HUD da Ilha", {}, INT_MIN, INT_MAX, L"ilha", false },
+    // Ajustes > Ilha Dinâmica > Personalizar: cada recurso da Ilha liga/desliga sozinho
+    { L"ilha_media", Type::Bool, L"1", L"Controles de mídia", {}, INT_MIN, INT_MAX, L"ilha", false },
+    { L"ilha_timer", Type::Bool, L"1", L"Timer", {}, INT_MIN, INT_MAX, L"ilha", false },
+    { L"ilha_transferencia", Type::Bool, L"1", L"Transferência", {}, INT_MIN, INT_MAX, L"ilha", false },
+    { L"ilha_estante", Type::Bool, L"1", L"Estante", {}, INT_MIN, INT_MAX, L"ilha", false },
+    { L"ilha_sistema", Type::Bool, L"1", L"Sistema", {}, INT_MIN, INT_MAX, L"ilha", false },
+    { L"ilha_brilho", Type::Bool, L"1", L"Brilho na Ilha", {}, INT_MIN, INT_MAX, L"ilha", false },
+    { L"ilha_bateria", Type::Bool, L"1", L"Bateria na Ilha", {}, INT_MIN, INT_MAX, L"ilha", false },
+    { L"ilha_microfone", Type::Bool, L"1", L"Indicador de microfone", {}, INT_MIN, INT_MAX, L"ilha", false },
+    { L"ilha_camera", Type::Bool, L"1", L"Indicador de câmera", {}, INT_MIN, INT_MAX, L"ilha", false },
+    { L"ilha_downloads", Type::Bool, L"1", L"Download concluído na Ilha", {}, INT_MIN, INT_MAX, L"ilha", false },
+    { L"ilha_ola", Type::Bool, L"1", L"Saudação ao ligar", {}, INT_MIN, INT_MAX, L"ilha", false },
 
     // ---------- keyboard ----------
     { L"atalhos_mac", Type::Bool, L"0", L"Atalhos estilo Mac (desligado: não interfere no Windows)", {}, INT_MIN, INT_MAX, L"keyboard", false },

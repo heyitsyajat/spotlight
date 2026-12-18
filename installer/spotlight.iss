@@ -55,7 +55,7 @@ SetupIconFile=spotlight.ico
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\bin\{#AppExe}
 LicenseFile=..\LICENSE
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
 VersionInfoVersion={#AppVersion}.0
 VersionInfoProductName={#AppName}
@@ -285,6 +285,10 @@ begin
     begin
       Exec(exe, '--sair', '', SW_HIDE, ewWaitUntilTerminated, rc);
       Sleep(1500);
+      // Versões antigas do Shell não entendem --sair e continuavam segurando o .exe; sem isso o instalador não
+      // conseguia substituir o WacOSShell.exe (ficava o antigo) e só trocava o WacOSSettings.exe.
+      Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe}', '', SW_HIDE, ewWaitUntilTerminated, rc);
+      Sleep(500);
     end;
   end;
 end;

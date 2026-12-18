@@ -1843,11 +1843,34 @@ Page IlhaDinamica() {
                         [] { std::wstring v = Setting(L"ilha_estilo", L"notch"); return v == L"ilha" ? 1 : v == L"notificacao" ? 2 : 0; },
                         [](int i) { SetSetting(L"ilha_estilo", i == 1 ? L"ilha" : i == 2 ? L"notificacao" : L"notch"); });
         ilha.push_back(est);
+        // Posição da pílula (estilo Ilha): o Notch fica sempre no topo, no lugar da câmera.
+        if (Setting(L"ilha_estilo", L"notch") != L"notch") {
+            static const wchar_t* posVals[] = { L"topo_centro", L"topo_esq", L"topo_dir", L"fundo_esq", L"fundo_meio", L"fundo_dir",
+                                                L"fundo_esq_acima", L"fundo_meio_acima", L"fundo_dir_acima", L"barra_esq", L"barra_dir" };
+            Row pos = Popup(L"Posição da Ilha",
+                            { L"Topo, centro", L"Topo, esquerda", L"Topo, direita",
+                              L"Fundo, esquerda (barra de tarefas)", L"Fundo, centro (barra de tarefas)", L"Fundo, direita (barra de tarefas)",
+                              L"Fundo, esquerda (acima da barra)", L"Fundo, centro (acima da barra)", L"Fundo, direita (acima da barra)",
+                              L"Na barra de tarefas, ponta esquerda", L"Na barra de tarefas, ponta direita" },
+                            [] { std::wstring v = Setting(L"ilha_posicao", L"topo_centro"); for (int i = 0; i < 11; i++) if (v == posVals[i]) return i; return 0; },
+                            [](int i) { SetSetting(L"ilha_posicao", posVals[std::clamp(i, 0, 10)]); Rebuild(); });
+            ilha.push_back(pos);
+            Row margem = Slider(L"Margem das bordas", 0, 80, [] { return NumSetting(L"ilha_margem", 8); }, SetNum(L"ilha_margem"));
+            margem.hasDef = true; margem.def = 8;
+            ilha.push_back(margem);
+        }
         // o entalhe fica no meio da tela; nos notebooks a câmera não fica no meio, então este deslocamento (em pt,
         // acompanha o DPI) leva a ilha até ela. Em 0, fica como sempre (e o monitor externo não muda).
-        Row desloc = Slider(L"Deslocamento horizontal", -120, 120, [] { return NumSetting(L"ilha_desloc", 0); }, SetNum(L"ilha_desloc"));
+        Row desloc = Slider(L"Deslocamento horizontal", -200, 200, [] { return NumSetting(L"ilha_desloc", 0); }, SetNum(L"ilha_desloc"));
         desloc.hasDef = true; desloc.def = 0;
         ilha.push_back(desloc);
+        if (Setting(L"ilha_estilo", L"notch") == L"notch") {
+            ilha.push_back(Note(L"No estilo Notch, a Ilha fica sempre no topo. Escolha o estilo Ilha para mudar a posição."));
+        } else {
+            Row deslocY = Slider(L"Deslocamento vertical", -120, 120, [] { return NumSetting(L"ilha_desloc_y", 0); }, SetNum(L"ilha_desloc_y"));
+            deslocY.hasDef = true; deslocY.def = 0;
+            ilha.push_back(deslocY);
+        }
         ilha.push_back(Toggle(L"Abrir ao passar o ponteiro", on(L"ilha_passar", L"1"), set(L"ilha_passar")));
         ilha.push_back(Toggle(L"Mostrar notificações na ilha", on(L"ilha_notificacoes", L"1"), set(L"ilha_notificacoes")));
         ilha.push_back(Toggle(L"Mostrar o volume na ilha", on(L"ilha_volume", L"1"), set(L"ilha_volume")));

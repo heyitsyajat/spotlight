@@ -22,7 +22,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName={#AppName}
-UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayIcon={app}\bin\{#AppExe}
 LicenseFile=..\LICENSE
 CloseApplications=yes
 
@@ -33,21 +33,24 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "startup"; Description: "Start {#AppName} when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
-Source: "..\bin\WacOSShell.exe";   DestDir: "{app}"; Flags: ignoreversion
+Source: "..\bin\WacOSShell.exe";   DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "..\icones\simbolos\play.fill.svg";    DestDir: "{app}\icones\simbolos"; Flags: ignoreversion
+Source: "..\icones\simbolos\pause.fill.svg";   DestDir: "{app}\icones\simbolos"; Flags: ignoreversion
+Source: "..\icones\simbolos\forward.fill.svg"; DestDir: "{app}\icones\simbolos"; Flags: ignoreversion
 Source: "..\bin\WacOSSettings.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{userprograms}\{#AppName}"; Filename: "{app}\bin\{#AppExe}"
 Name: "{userprograms}\{#AppName} Settings"; Filename: "{app}\bin\WacOSSettings.exe"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"""; Flags: uninsdeletevalue; Tasks: startup
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\bin\{#AppExe}"""; Flags: uninsdeletevalue; Tasks: startup
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\bin\{#AppExe}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{app}\{#AppExe}"; Parameters: "--sair"; Flags: runhidden; RunOnceId: "StopSpotlight"
+Filename: "{app}\bin\{#AppExe}"; Parameters: "--sair"; Flags: runhidden; RunOnceId: "StopSpotlight"

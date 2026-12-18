@@ -2336,6 +2336,8 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             std::wstring id((const wchar_t*)cd->lpData, cd->cbData / sizeof(wchar_t));
             int i = SidebarIndexFor(id);
             if (PedidoRenomear(id)) {}
+            else if (id == L"ilha") { int f = SidebarIndexFor(L"funcoes"); if (f >= 0) SelectSide(f); OpenIlhaPage(); }
+            else if (id == L"som" || id == L"ms-settings:sound") { int g = SidebarIndexFor(L"geral"); if (g >= 0) SelectSide(g); OpenSomPage(); }
             else if (i >= 0) SelectSide(i);
             else if (id == L"atualizacao") { int g = SidebarIndexFor(L"geral"); if (g >= 0) SelectSide(g); OpenUpdatePage(); }
         }
@@ -2532,6 +2534,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     ShowPage();
     g_leoAll = page.empty();  // Leopard: abre no Mostrar Todos, a não ser que tenham pedido um painel
     if (page == L"atualizacao") OpenUpdatePage();
+    if (page == L"som" || page == L"ms-settings:sound") OpenSomPage();
+    if (page == L"ilha") OpenIlhaPage();
     PedidoRenomear(page);
 
     // escondida (cloak) até o primeiro quadro estar pronto: sem isso a janela aparecia com a área da

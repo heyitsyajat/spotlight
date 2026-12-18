@@ -1841,6 +1841,11 @@ Page IlhaDinamica() {
                         [] { std::wstring v = Setting(L"ilha_estilo", L"notch"); return v == L"ilha" ? 1 : v == L"notificacao" ? 2 : 0; },
                         [](int i) { SetSetting(L"ilha_estilo", i == 1 ? L"ilha" : i == 2 ? L"notificacao" : L"notch"); });
         ilha.push_back(est);
+        // o entalhe fica no meio da tela; nos notebooks a câmera não fica no meio, então este deslocamento (em pt,
+        // acompanha o DPI) leva a ilha até ela. Em 0, fica como sempre (e o monitor externo não muda).
+        Row desloc = Slider(L"Deslocamento horizontal", -120, 120, [] { return NumSetting(L"ilha_desloc", 0); }, SetNum(L"ilha_desloc"));
+        desloc.hasDef = true; desloc.def = 0;
+        ilha.push_back(desloc);
         ilha.push_back(Toggle(L"Abrir ao passar o ponteiro", on(L"ilha_passar", L"1"), set(L"ilha_passar")));
         ilha.push_back(Toggle(L"Mostrar notificações na ilha", on(L"ilha_notificacoes", L"1"), set(L"ilha_notificacoes")));
         ilha.push_back(Toggle(L"Mostrar o volume na ilha", on(L"ilha_volume", L"1"), set(L"ilha_volume")));
@@ -3029,6 +3034,12 @@ std::wstring SymbolFor(const std::wstring& label) {
 // --pagina=atualizacao (o aviso de versão nova do Shell): Geral > Atualização de Software
 void OpenUpdatePage() { aj::Push(L"Atualização de Software", Atualizacao); }
 
+// --pagina=som: a página Som (saída/entrada) — o botão de saída de som da Ilha abre aqui
+void OpenSomPage() { aj::Push(L"Som", Som); }
+
+// --pagina=ilha: a página própria da Ilha Dinâmica (a engrenagem da Ilha abre aqui)
+void OpenIlhaPage() { aj::Push(L"Ilha Dinâmica", IlhaDinamica); }
+
 int SidebarIndexFor(const std::wstring& idOrUri) {
     auto& items = SidebarItems();
     std::wstring id = idOrUri;
@@ -3054,7 +3065,7 @@ int SidebarIndexFor(const std::wstring& idOrUri) {
     // ids das versões anteriores (--pagina=spotlight, links do Shell e do menu da Apple)
     if (id == L"spotlight" || id == L"ilha" || id == L"teclado") id = L"funcoes";
     if (id == L"inicio") id = L"inicializacao";
-    if (id == L"experimental" || id == L"som") id = L"geral";
+    if (id == L"experimental") id = L"geral";  // "som" não entra aqui: OpenSomPage() empilha a página de som
     for (int i = 0; i < (int)items.size(); i++) if (items[i].id == id) return i;
     return -1;
 }

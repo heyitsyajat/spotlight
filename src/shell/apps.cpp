@@ -645,7 +645,7 @@ void apps::Renomear(const std::wstring& name, const std::wstring& exe) {
     auto limpa = [](std::wstring s) { for (auto& c : s) if (c == L'|' || c == L'"') c = L' '; return s; };
     std::wstring pedido = L"renomear:" + limpa(NomeVisivel(name, exe));
     for (auto& k : CustomKeys(name, exe)) pedido += L"|" + limpa(k);
-    shell::Abrir(L"open", (shell::dir + L"\\" EXE_SETTINGS).c_str(), (L"\"--pagina=" + pedido + L"\"").c_str());
+    shell::Abrir(L"open", shell::AjustesExe().c_str(), (L"\"--pagina=" + pedido + L"\"").c_str());
 }
 
 std::wstring apps::CustomIcon(const std::wstring& name, const std::wstring& exe) {

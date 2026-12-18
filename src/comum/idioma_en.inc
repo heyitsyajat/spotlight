@@ -464,6 +464,7 @@
 { L"Preencher e Organizar", L"Fill & Arrange" },
 { L"Tela Cheia", L"Full Screen" },
 { L"Tela Inteira", L"Entire Screen" },
+{ L"Deslocamento horizontal", L"Horizontal offset" },
 { L"Esquerda da Tela", L"Left of Screen" },
 { L"Direita da Tela", L"Right of Screen" },
 { L"Superior", L"Top" },

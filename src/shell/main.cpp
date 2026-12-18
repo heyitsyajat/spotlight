@@ -428,9 +428,20 @@ void shell::Sound(const wchar_t* name) {
     PlaySoundW((root + L"\\sons\\mac\\" + name + L".wav").c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
 }
 
+// No build de desenvolvimento o WacOSSettings.exe fica ao lado do Shell (bin); instalado, o instalador o põe em
+// "bin" e deixa o Shell na pasta de cima. Antes só se olhava ao lado, então no app instalado os botões de Ajustes
+// da Ilha (engrenagem, monitor/saída de som) não abriam nada.
+std::wstring shell::AjustesExe() {
+    std::wstring lado = shell::dir + L"\\" EXE_SETTINGS;
+    if (GetFileAttributesW(lado.c_str()) != INVALID_FILE_ATTRIBUTES) return lado;
+    std::wstring bin = shell::dir + L"\\bin\\" EXE_SETTINGS;
+    if (GetFileAttributesW(bin.c_str()) != INVALID_FILE_ATTRIBUTES) return bin;
+    return lado;  // não achou: tenta o caminho de sempre (o ShellExecute registra o erro no log)
+}
+
 void shell::OpenSettings(const std::wstring& page) {
     std::wstring args = page.empty() ? L"" : (page.rfind(L"ms-settings:", 0) == 0 ? page : L"--pagina=" + page);
-    shell::Abrir(L"open", (shell::dir + L"\\" EXE_SETTINGS).c_str(), args.c_str());
+    shell::Abrir(L"open", shell::AjustesExe().c_str(), args.c_str());
 }
 
 // ShellExecute numa thread: na thread da interface ele chegou a segurar o Shell 3,2 s (abrir o Ajustes pela Ilha com o
@@ -1186,6 +1197,16 @@ void CALLBACK AvisoBetaRust(HWND, UINT, UINT_PTR id, DWORD) {
     Log(L"beta: aviso da edição em Rust mostrado");
 }
 
+// SF Symbols: em desenvolvimento o exe fica em bin\ (o pacote fica um nível acima); instalado, o exe fica na raiz
+// da instalação e o pacote viaja em {app}\icones\simbolos. Antes só se olhava um nível acima, então no app instalado
+// nenhum .svg era achado e os controles da Ilha (play/pause/voltar/avançar) apareciam sem ícone.
+static std::wstring SimboloDir(const std::wstring& dir) {
+    std::wstring local = dir + L"\\icones\\simbolos";
+    if (GetFileAttributesW(local.c_str()) != INVALID_FILE_ATTRIBUTES) return local;
+    size_t p = dir.find_last_of(L'\\');
+    return (p == std::wstring::npos ? dir : dir.substr(0, p)) + L"\\icones\\simbolos";
+}
+
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     if (int r = AjudanteRodar(GetCommandLineW()); r >= 0) return r;
     if (migrar::TrocarPeloNovo()) return 0;  // nome velho (SequoiaShell.exe): o WacOSShell.exe ao lado assume
@@ -1232,7 +1253,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     StartAjustesFileWatch();  // watch ajustes.txt para live reload externo
     migrar::Registro();  // caminhos com o nome velho (Sequoia) no registro do Windows (depois dos ajustes: grava um)
 
-    simbolo::Dir() = shell::dir.substr(0, shell::dir.find_last_of(L'\\')) + L"\\icones\\simbolos";  // SF Symbols da barra de menus
+    simbolo::Dir() = SimboloDir(shell::dir);  // SF Symbols da barra de menus
     apps::Load(shell::dir + L"\\" EXE_FINDER);
     apps::Refresh();
 
@@ -1304,7 +1325,7 @@ int shell::RodarNativo(HINSTANCE hi, const std::wstring& dirBin, const std::wstr
     LoadSettings();
     StartAjustesFileWatch();  // watch ajustes.txt para live reload externo
 
-    simbolo::Dir() = shell::dir.substr(0, shell::dir.find_last_of(L'\\')) + L"\\icones\\simbolos";
+    simbolo::Dir() = SimboloDir(shell::dir);
     simbolo::Preload();  // os SF Symbols numa thread: desenhar nunca espera o disco (simbolos.h)
     apps::Load(shell::dir + L"\\" EXE_FINDER);
     apps::Refresh();

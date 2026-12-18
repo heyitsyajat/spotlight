@@ -95,6 +95,8 @@ struct SideItem {
 std::vector<SideItem>& SidebarItems();
 int SidebarIndexFor(const std::wstring& idOrUri);  // -1 se não houver
 void OpenUpdatePage();  // Geral > Atualização de Software (--pagina=atualizacao)
+void OpenSomPage();     // Som, saída e entrada (--pagina=som; botão de som da Ilha)
+void OpenIlhaPage();    // Ilha Dinâmica (--pagina=ilha; engrenagem da Ilha)
 std::wstring SymbolFor(const std::wstring& label);  // SF Symbol (icones\simbolos) do item, "" se não houver
 
 // ---- sistema.cpp: o que cada página lê e muda no Windows

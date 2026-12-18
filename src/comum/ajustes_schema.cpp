@@ -33,6 +33,7 @@ const SchemaEntry g_schema[] = {
     { L"ilha", Type::Bool, L"1", L"Ativar Ilha Dinâmica", {}, INT_MIN, INT_MAX, L"ilha", false },
     { L"ilha_estilo", Type::Enum, L"notch", L"Estilo da Ilha",
       { {L"notch", L"Entalhe (Notch)"}, {L"ilha", L"Pílula (Ilha)"}, {L"notificacao", L"Somente notificações"} }, INT_MIN, INT_MAX, L"ilha", false },
+    { L"ilha_desloc", Type::Int, L"0", L"Deslocamento horizontal da Ilha (pt)", {}, -200, 200, L"ilha", false },
     { L"ilha_cor", Type::String, L"", L"Cor da Ilha (hex)", {}, INT_MIN, INT_MAX, L"ilha", false },
     { L"ilha_opacidade", Type::Float, L"0.9", L"Opacidade da Ilha", {}, 0, 100, L"ilha", false },
     { L"ilha_vidro", Type::Bool, L"1", L"Vidro na Ilha", {}, INT_MIN, INT_MAX, L"ilha", false },

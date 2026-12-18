@@ -115,6 +115,7 @@ bool g_shotClip;             // o aviso da Captura de Tela: copiada (true) ou sa
 DWORD g_copyAt;              // última vez que mostrou (apps que regravam a área de transferência em rajada)
 Style g_style = S_NOTCH;
 float g_barPt = 24;          // altura da barra de menus (pt)
+float g_deslocPt;            // deslocamento da ilha para o lado (pt), para o entalhe cair na câmera física
 bool g_full;                 // app em tela cheia no monitor principal (ou tela travada): some
 bool g_shown;
 Mode g_mode = M_HIDDEN, g_prev = M_HIDDEN;
@@ -123,6 +124,8 @@ int g_springKind;            // 0 troca fechada, 1 abrindo, 2 fechando
 Spr g_w, g_h, g_rt, g_rb, g_a;  // largura, altura, raio de cima (orelha no notch), raio de baixo, opacidade
 bool g_running;
 RECT g_rgn{};
+bool g_rgnNotch;                     // a região em vigor é a do entalhe (as orelhas mudam a forma sem mudar o tamanho)
+float g_rgnRt = -1, g_rgnRb = -1;    // raios da região em vigor: o tamanho pode ficar igual e o raio mudar (tema, atividades)
 IDWriteTextFormat *g_tfTitle, *g_tfSub, *g_tfSmall, *g_tfSmallR, *g_tfSmallC, *g_tfWing, *g_tfWingR, *g_tfBig, *g_tfVal,
     *g_tfIcon, *g_tfIconS, *g_tfIconL, *g_tfChip, *g_tfSubC;
 
@@ -1038,8 +1041,18 @@ void Place() {
     if (HWND mb = menubar::Hwnd()) dpi = GetDpiForWindow(mb);
     float sc = dpi / 96.f;
     g_barPt = std::max(18.f, menubar::HeightOn(mon) / sc);
-    int w = (int)std::lround(WMAX * sc), h = (int)std::lround(HMAX * sc);
-    int x = mi.rcMonitor.left + (mi.rcMonitor.right - mi.rcMonitor.left - w) / 2;
+    // A janela tem que ter o tamanho do desenho: a escala é a do monitor onde ela fica (MDT_EFFECTIVE_DPI, a mesma que
+    // GetDpiForWindow devolve depois da mudança), não a da barra de menus. Antes a janela ficava sempre em 470x210 px
+    // enquanto o desenho era escalado pelo DPI: no monitor embutido (125%/150%) a borda direita caía fora da janela e
+    // era cortada; no monitor externo (100%) as duas contas batiam, por isso só ele aparecia inteiro.
+    UINT mdx = 96, mdy = 96;
+    if (FAILED(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mdx, &mdy))) mdx = dpi;
+    float wsc = mdx / 96.f;
+    int w = (int)std::lround(WMAX * wsc), h = (int)std::lround(HMAX * wsc);
+    // O entalhe nasce no meio da tela; ilha_desloc (em pt, multiplicado pelo DPI) o leva até a câmera, que nos notebooks
+    // não fica no meio. A janela não passa da borda do monitor.
+    int x = mi.rcMonitor.left + (mi.rcMonitor.right - mi.rcMonitor.left - w) / 2 + (int)std::lround(g_deslocPt * wsc);
+    x = std::min(std::max(x, (int)mi.rcMonitor.left), std::max((int)mi.rcMonitor.left, (int)mi.rcMonitor.right - w));
     SetWindowPos(g_wnd, HWND_TOPMOST, x, mi.rcMonitor.top, w, h, SWP_NOACTIVATE | (g_shown ? 0 : SWP_NOREDRAW));
     if (g_back) {
         UINT fl = SWP_NOACTIVATE | (g_shown && UseGlass() && IsWindowVisible(g_back) ? 0 : SWP_NOREDRAW);
@@ -1152,9 +1165,9 @@ void Glyph(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, wchar_t g, IDWriteT
     br->SetColor(c);
     dc->DrawText(s, 1, tf, r, br);
 }
-void Sym(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const wchar_t* name, D2D1_RECT_F r, D2D1_COLOR_F c) {
+bool Sym(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const wchar_t* name, D2D1_RECT_F r, D2D1_COLOR_F c) {
     br->SetColor(c);
-    simbolo::Draw(dc, name, r, br);
+    return simbolo::Draw(dc, name, r, br);  // false = o .svg não está no pacote: quem chamou põe o glifo da Segoe
 }
 D2D1_RECT_F Around(float cx, float cy, float w, float h) { return D2D1::RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2); }
 void AddHit(HitId id, D2D1_RECT_F r, int arg = 0) { g_hits.push_back({ id, r, arg }); }
@@ -1366,17 +1379,19 @@ void DrawHome(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b, f
         }
         case H_OUT:  Glyph(dc, br, 0xE7F4, g_tfIconS, r, WHITE); break;  // a saída de som (o menu Som)
         case H_PLAY:
-            if (g_m.playing) Sym(dc, br, L"pause.fill", Around(bt.x, cy, 13, 17), ink);
-            else Sym(dc, br, L"play.fill", Around(bt.x + 1.5f, cy, 15, 17), ink);
+            // os .svg do pacote são a versão do Mac; sem eles, o glifo da Segoe Fluent para o botão nunca sumir
+            if (g_m.playing) { if (!Sym(dc, br, L"pause.fill", Around(bt.x, cy, 13, 17), ink)) Glyph(dc, br, 0xE769, g_tfIconS, r, ink); }
+            else if (!Sym(dc, br, L"play.fill", Around(bt.x + 1.5f, cy, 15, 17), ink)) Glyph(dc, br, 0xE768, g_tfIconS, r, ink);
             break;
         default: {
             D2D1_RECT_F sr = Around(bt.x, cy, 21, 12);
             if (bt.id == H_PREV) {  // não há "backward.fill" no pacote: o "forward.fill" espelhado
                 D2D1_MATRIX_3X2_F old; dc->GetTransform(&old);
                 dc->SetTransform(D2D1::Matrix3x2F::Scale(-1, 1, { bt.x, cy }) * old);
-                Sym(dc, br, L"forward.fill", sr, ink);
+                bool ok = Sym(dc, br, L"forward.fill", sr, ink);
                 dc->SetTransform(old);
-            } else Sym(dc, br, L"forward.fill", sr, ink);
+                if (!ok) Glyph(dc, br, 0xE892, g_tfIconS, r, ink);  // sem o .svg: o glifo da Segoe
+            } else if (!Sym(dc, br, L"forward.fill", sr, ink)) Glyph(dc, br, 0xE893, g_tfIconS, r, ink);
         }
         }
         if (live) AddHit(bt.id, r);
@@ -1786,67 +1801,46 @@ HRGN CreateShapeRegion(float sc) {
     float bottom = (p.bottom + m) * sc;
 
     if (Notch()) {
-        // Entalhe: retângulo com orelhas côncavas em cima (Bezier) e cantos redondos embaixo.
-        // Aproxima as curvas de Bezier com polígono (pontos suficientes para ficar suave).
+        // Entalhe: orelhas côncavas em cima e cantos redondos embaixo, amostrando as MESMAS quadráticas de Shape(),
+        // em ordem. Antes os dois arcos de baixo eram percorridos ao contrário e o polígono se cruzava: com o
+        // preenchimento ALTERNATE o miolo de cada canto de baixo ficava de fora e a janela cortava os cantos que
+        // Shape() desenha (a Ilha aparecia com os cantos retos/chanfrados, "não completando" a forma).
         const int SEGS = 16;  // segmentos por curva
         std::vector<POINT> pts;
-        pts.reserve(4 * SEGS + 8);
+        pts.reserve(4 * SEGS + 6);
 
         float L = left, R = right, B = bottom, T = top;
-        float w = R - L;
+        float w = std::max(1.f, R - L);
         rt = std::clamp(rt * sc, 0.f, w / 4);
-        rb = std::clamp(rb * sc, 0.f, std::min((B - T - rt), (w - 2 * rt) / 2));
+        rb = std::clamp(rb * sc, 0.f, std::min(std::max(0.f, B - T - rt), std::max(0.f, (w - 2 * rt) / 2)));
+        // ponto a ponto, cada quadrática amostrada do começo ao fim (sem voltar para trás)
+        auto quad = [&](float x0, float y0, float cx, float cy, float x1, float y1) {
+            for (int i = 1; i <= SEGS; ++i) {
+                float t = (float)i / SEGS, inv = 1.f - t;
+                pts.push_back({ (LONG)std::floor(inv * inv * x0 + 2 * inv * t * cx + t * t * x1),
+                                (LONG)std::floor(inv * inv * y0 + 2 * inv * t * cy + t * t * y1) });
+            }
+        };
 
-        // Canto superior esquerdo + orelha côncava (aproximada por segmentos de linha)
-        // Curva Bezier quadrática: início (L, T), controle (L+rt, T), fim (L+rt, T+rt)
+        // canto de cima à esquerda + orelha côncava: (L,T) → (L+rt, T+rt)
         pts.push_back({ (LONG)std::floor(L), (LONG)std::floor(T) });
-        for (int i = 1; i <= SEGS; ++i) {
-            float t = (float)i / SEGS;
-            float inv = 1.f - t;
-            // P0 = (L, T), P1 = (L+rt, T), P2 = (L+rt, T+rt)
-            float x = inv * inv * L + 2 * inv * t * (L + rt) + t * t * (L + rt);
-            float y = inv * inv * T + 2 * inv * t * T + t * t * (T + rt);
-            pts.push_back({ (LONG)std::floor(x), (LONG)std::floor(y) });
-        }
-
-        // Lado esquerdo reto
+        quad(L, T, L + rt, T, L + rt, T + rt);
+        // lado esquerdo reto
         pts.push_back({ (LONG)std::floor(L + rt), (LONG)std::floor(B - rb) });
-
-        // Canto inferior esquerdo arredondado (quadrante)
-        for (int i = 1; i <= SEGS; ++i) {
-            float ang = 3.14159265f * (0.5f + 0.5f * (float)i / SEGS);  // 90° a 180°
-            float x = L + rt + rb + rb * std::cos(ang);
-            float y = B - rb + rb * std::sin(ang);
-            pts.push_back({ (LONG)std::floor(x), (LONG)std::floor(y) });
-        }
-
-        // Base (baixo) - vai da esquerda para a direita
+        // canto inferior esquerdo
+        quad(L + rt, B - rb, L + rt, B, L + rt + rb, B);
+        // base
         pts.push_back({ (LONG)std::floor(R - rt - rb), (LONG)std::floor(B) });
-
-        // Canto inferior direito arredondado
-        for (int i = 1; i <= SEGS; ++i) {
-            float ang = 3.14159265f * (0.0f + 0.5f * (float)i / SEGS);  // 0° a 90°
-            float x = R - rt - rb + rb * std::cos(ang);
-            float y = B - rb + rb * std::sin(ang);
-            pts.push_back({ (LONG)std::floor(x), (LONG)std::floor(y) });
-        }
-
-        // Lado direito reto
+        // canto inferior direito
+        quad(R - rt - rb, B, R - rt, B, R - rt, B - rb);
+        // lado direito reto
         pts.push_back({ (LONG)std::floor(R - rt), (LONG)std::floor(T + rt) });
-
-        // Orelha côncava direita (Bezier: controle (R-rt, T), fim (R, T))
-        for (int i = 1; i <= SEGS; ++i) {
-            float t = (float)i / SEGS;
-            float inv = 1.f - t;
-            float x = inv * inv * (R - rt) + 2 * inv * t * (R - rt) + t * t * R;
-            float y = inv * inv * (T + rt) + 2 * inv * t * T + t * t * T;
-            pts.push_back({ (LONG)std::floor(x), (LONG)std::floor(y) });
-        }
-
-        // Fecha no topo-direito
+        // orelha côncava direita: (R-rt, T+rt) → (R, T)
+        quad(R - rt, T + rt, R - rt, T, R, T);
         pts.push_back({ (LONG)std::ceil(R), (LONG)std::floor(T) });
 
         return CreatePolygonRgn(pts.data(), (int)pts.size(), ALTERNATE);
+
     } else {
         // Pílula / cartão: retângulo arredondado
         float rad = std::min({ rb * sc, (bottom - top) / 2, (right - left) / 2 });
@@ -1869,8 +1863,8 @@ void SetRegion() {
     // aplicar a forma inteira deixava a pílula invisível pegando clique no topo (bloqueava apps maximizados/tela cheia).
     const bool sumiu = g_a.x < 0.05f && g_a.t == 0;
     if (sumiu) bounds = { 0, 0, 0, 0 };
-    if (EqualRect(&bounds, &g_rgn)) return;
-    g_rgn = bounds;
+    if (EqualRect(&bounds, &g_rgn) && Notch() == g_rgnNotch && g_rt.x == g_rgnRt && g_rb.x == g_rgnRb) return;
+    g_rgn = bounds; g_rgnNotch = Notch(); g_rgnRt = g_rt.x; g_rgnRb = g_rb.x;
 
     HRGN rgn = sumiu ? CreateRectRgn(0, 0, 0, 0) : CreateShapeRegion(sc);
     SetWindowRgn(g_wnd, rgn, FALSE);
@@ -2047,7 +2041,9 @@ void Paint() {
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.22f));
         dc->DrawGeometry(line, br, 2);
     }
-    ID2D1PathGeometry* nline = g_inGlass && Notch() && !leoNotch && f ? NotchOutline(f, p, rt, rb) : nullptr;
+    // o fio do entalhe vale também sem o vidro: antes, sem o vidro (transparência desligada, vidro indisponível) o
+    // entalhe ficava só o preto chapado, sem contorno nenhum — a forma parecia não fechar
+    ID2D1PathGeometry* nline = Notch() && !leoNotch && f ? NotchOutline(f, p, rt, rb) : nullptr;
     if (nline) {  // fio de luz do vidro acompanhando as orelhas côncavas do entalhe
         float hi = dk ? (Glassy() ? 0.30f : 0.22f) : (Glassy() ? 0.65f : 0.50f);
         br->SetColor(D2D1::ColorF(1, 1, 1, hi));
@@ -2065,7 +2061,16 @@ void Paint() {
         nline->Release();
     }
     if (pill && alpha > 0.01f) {
-        if (Glassy()) liquid::Rim(dc, p, rad, dk, g_theme == TH_GOLDEN ? 1.f : 0.8f, g_inGlass ? 0.45f : 0.35f);
+        if (Glassy()) {
+            liquid::Rim(dc, p, rad, dk, g_theme == TH_GOLDEN ? 1.f : 0.8f, g_inGlass ? 0.45f : 0.35f);
+            // Cartão opaco (transparência reduzida ou vidro indisponível): o fio do Borda é o brilho dos cantos, que apaga
+            // no meio dos lados, e sobre o preto chapado a borda parecia não fechar (screenshot do usuário, 13/12/2026).
+            // Um fio fino e uniforme fecha a volta toda, como o do entalhe.
+            if (!g_inGlass) {
+                br->SetColor(D2D1::ColorF(1, 1, 1, 0.20f * la));
+                dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(p.left + 0.5f, p.top + 0.5f, p.right - 0.5f, p.bottom - 0.5f), std::max(0.f, rad - 0.5f), std::max(0.f, rad - 0.5f)), br, 1);
+            }
+        }
         else {
             br->SetColor(D2D1::ColorF(1, 1, 1, (g_theme == TH_LEOPARD ? 0.32f : g_inGlass ? (dk ? 0.26f : 0.55f) : 0.13f) * la));
             dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(p.left + 0.5f, p.top + 0.5f, p.right - 0.5f, p.bottom - 0.5f), std::max(0.f, rad - 0.5f), std::max(0.f, rad - 0.5f)), br, 1);
@@ -2521,6 +2526,7 @@ void ilha::Reload() {
     g_volOn = shell::Setting(L"ilha_volume", L"1") != L"0";
     g_copyOn = shell::Setting(L"ilha_copiado", L"1") != L"0";
     g_hoverOpen = shell::Setting(L"ilha_passar", L"1") != L"0";
+    g_deslocPt = std::clamp((float)_wtof(shell::Setting(L"ilha_desloc", L"0").c_str()), -200.f, 200.f);
     g_letraOn = shell::Setting(L"ilha_letra", L"0") == L"1";  // desligada até a pessoa pedir (a busca usa a internet)
     bool wasGlass = UseGlass();
     g_glassOn = shell::Setting(L"ilha_vidro", L"0") == L"1";
@@ -2664,7 +2670,13 @@ bool ilha::LetraOn() { return g_letraOn; }
 void ilha::LetraToggle() {
     g_letraOn = !g_letraOn;
     shell::SetSetting(L"ilha_letra", g_letraOn ? L"1" : L"0");
-    g_letraT.clear(); g_letraA.clear();  // ligada agora: procura a letra da música que já está tocando
+    g_letraT.clear(); g_letraA.clear();
+    // ligada agora: procura a letra da música que já está tocando — o WM_IL_MEDIA só busca na troca de faixa,
+    // então sem isto o "Aa" não mostrava nada até a próxima música
+    if (g_letraOn && g_m.has && !g_m.title.empty()) {
+        g_letraT = g_m.title; g_letraA = g_m.artist;
+        letra::Pedir(g_m.title, g_m.artist, g_m.len > 1.0 ? g_m.len : 0.0);
+    }
     Update();
     menubar::Update();  // a barra de menus mostra ou esconde a letra na hora
     if (!g_running && g_shown) Paint();

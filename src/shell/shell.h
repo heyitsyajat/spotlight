@@ -764,6 +764,7 @@ bool OpenCalculator(const std::wstring& target);  // alvo é a Calculadora do Wi
 void OpenForceQuit(bool memory);  // Forçar Encerrar (Ctrl+Alt+Esc, menu da Apple); memory = "ficou sem memória"
 void OpenMonitor();  // Monitor de Atividade (Ctrl+Shift+Esc, menu da Apple)  // toca sons\mac\<name>.wav (sons do Mac), sem esperar
 void OpenSettings(const std::wstring& page);  // abre o Ajustes do Sistema (Ajustes.exe) na página  // grava em %APPDATA%\Shell\ajustes.txt
+std::wstring AjustesExe();  // o WacOSSettings.exe: ao lado do Shell (build) ou em "bin" (instalado)
 // ShellExecute numa thread (com o disco ocupado ele segurou a interface 3,2 s; issue #32). Os textos são copiados na hora.
 void Abrir(const wchar_t* verb, const wchar_t* file, const wchar_t* args = nullptr, const wchar_t* dir = nullptr, int show = SW_SHOWNORMAL);
 // roda `f` na thread da interface (pela janela de mensagens): o resultado de um trabalho feito numa thread

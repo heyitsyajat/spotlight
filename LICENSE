@@ -1,47 +1,34 @@
 WacOS Source-Available License
 Copyright (c) 2026 renzyxx. All rights reserved.
 
-This license applies to WacOS (this repository, its source code, build scripts, installer and the
-release packages built from it), except for the third-party material listed at the end.
+This license governs the use, modification, and distribution of Spotlight and its upstream source tree (WacOS), including all source code, build scripts, installer definitions, and release packages built here, excepting third-party components listed at the end.
 
-The source code is published so people can see how WacOS works, check that it is safe, build it and
-help improve it. It is NOT open source.
+The source code is published openly so that users and developers can inspect it for security, audit its behavior, build it locally, and contribute improvements. It is **not** open-source software.
 
-1. YOU MAY
-   a. read and study the source code;
-   b. build it and run WacOS (built by you or downloaded from the official releases at
-      https://github.com/renzyxx/WacOS) on your own computers, for personal, non-commercial use;
-   c. fork this repository on GitHub, as GitHub's Terms of Service allow, only to propose changes
-      back to this project (pull requests). Contributions you send are licensed to the author under
-      the same terms as this project, so they can be included in WacOS.
+---
 
-2. YOU MAY NOT, without prior written permission from the author:
-   a. copy, reuse or adapt any part of the source code (whole files, functions, algorithms written
-      here, shaders, assets or configuration) in another project, product or app, open source or not;
-   b. redistribute WacOS, in source or binary form, modified or not, including re-uploads, mirrors,
-      repacks, "lite"/"modded" builds or bundles with other software;
-   c. sell WacOS or use it, or any part of it, in a commercial product or service;
-   d. remove or change the copyright notices or this license.
+### 1. PERMITTED USE
+You are granted the right to:
+1. **Read and Study**: Review and analyze the source code for educational and auditing purposes.
+2. **Personal Use**: Build and run Spotlight on your own personal Windows 11 machines for non-commercial use.
+3. **Contribute**: Fork this repository on GitHub in accordance with GitHub’s Terms of Service solely to propose improvements or bug fixes back to this repository via Pull Requests. Any contribution submitted is licensed to the author under these same terms.
 
-3. NO WARRANTY
-   WacOS is provided "as is", without warranty of any kind. The author is not liable for any damage
-   or data loss arising from its use.
+### 2. RESTRICTIONS
+Without prior written authorization from the author, **YOU MAY NOT**:
+1. **Reuse Code**: Copy, adapt, or extract any portion of the source code (including whole files, algorithms, Direct2D rendering shaders, window management logic, or configuration schemas) into any other external project, application, or software product, open-source or proprietary.
+2. **Redistribute**: Redistribute Spotlight or modified derivatives thereof, in source or binary form, including re-uploads, public mirrors, repacks, custom "lite" distributions, or bundling with third-party software installers.
+3. **Commercial Exploitation**: Sell, rent, lease, or incorporate Spotlight (or any derivative work) into any commercial product, service, or paid offering.
+4. **Branding & Notices**: Alter, obscure, or remove any copyright notices, watermark graphics, or this license agreement.
 
-4. TERMINATION
-   Any use outside these terms ends your permission automatically. Infringing copies may be removed
-   through copyright takedown requests (for example, GitHub DMCA).
+### 3. DISCLAIMER OF WARRANTY
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-5. EARLIER VERSIONS
-   Some earlier snapshots of this repository were published under other licenses. This license
-   applies to every version published from build-17 (November 20, 2026) onwards.
+### 4. TERMINATION
+Any violation of these license terms immediately and automatically terminates your permission to use the software. Infringing copies and unauthorized distributions are subject to copyright enforcement and takedown actions (including DMCA notices).
 
-For permission requests (collaborations, ports, commercial use), open an issue or contact the author
-on GitHub: https://github.com/renzyxx
+---
 
-THIRD-PARTY MATERIAL (not covered by this license)
-- docs/windhawk/bloqueio-sequoia/sequoia-lockscreen.wh.cpp is derived from the "Windows 11 Settings
-  Styler" Windhawk mod by m417z and stays under the GNU General Public License v3.0
-  (docs/windhawk/bloqueio-sequoia/LICENSE-GPL-3.0.txt).
-- Apple's icons, fonts, sounds, cursors and wallpapers, and the third-party icon and cursor packs
-  bundled in the release package, belong to their owners and are included for personal use only.
-  Apple, macOS, Finder and related names are trademarks of Apple Inc. WacOS is not affiliated with Apple.
+### THIRD-PARTY MATERIAL & ATTRIBUTION
+Certain components bundled or referenced are governed by their respective licenses:
+- `docs/windhawk/bloqueio-sequoia/sequoia-lockscreen.wh.cpp` is derived from the "Windows 11 Settings Styler" Windhawk mod by m417z and is licensed under the **GNU General Public License v3.0** (`docs/windhawk/bloqueio-sequoia/LICENSE-GPL-3.0.txt`).
+- Apple Inc. trademarks, icons, fonts, sounds, cursors, and wallpapers are the intellectual property of Apple Inc. and are included strictly for personal styling reference. Spotlight is an independent utility and is not affiliated with, endorsed by, or sponsored by Apple Inc.

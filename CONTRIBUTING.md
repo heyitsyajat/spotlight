@@ -1,102 +1,81 @@
 # Contributing to Spotlight
 
-Thanks for taking the time to help. Spotlight is a small, native Windows application written in C++
-(Win32 + Direct2D), so the workflow is deliberately short: build, run, test, open a pull request.
+Thank you for your interest in contributing to Spotlight! Spotlight is a high-performance, native Windows 11 productivity utility written in C++ (Win32 + Direct2D). 
 
-## Project overview
+To keep the application fast, lightweight, and reliable, please review these guidelines before opening a pull request.
 
-| Path | What it is |
+---
+
+## 🧭 Project Architecture
+
+Spotlight keeps its scope strictly focused on two core features:
+
+| Directory | What it contains |
 |---|---|
-| `src/shell/` | The background process: Spotlight Search, Dynamic Island, tray integration, hotkey |
-| `src/ajustes/` | Spotlight Settings (the only UI that writes user settings) |
-| `src/comum/` | Shared headers: settings file, shortcuts, drawing helpers, translations |
-| `src/menu/` | The shared context menu used by the shell and the settings window |
-| `src/finder/` | Only the drawing primitives (`gfx`, `shadow`, `textfield`, `tahoe`) reused by Settings |
-| `installer/` | Inno Setup definition used by CI to build the installer |
-| `docs/spotlight/` | Product screenshots |
+| `src/shell/` | The background process (`WacOSShell.exe`): Spotlight Search, Dynamic Island, tray integration, global hotkey listener, and system observers. |
+| `src/ajustes/` | Spotlight Settings (`WacOSSettings.exe`): The graphical configuration dashboard that writes user preferences. |
+| `src/comum/` | Shared headers: settings schema file I/O, shortcut capture, Direct2D drawing helpers, and internationalization strings. |
+| `src/menu/` | Shared custom context menu used across both the shell and settings window. |
+| `src/finder/` | Direct2D drawing primitives (`gfx`, `shadow`, `textfield`, `tahoe`) reused by Settings. |
+| `installer/` | Inno Setup 6 configuration script (`spotlight.iss`) for building the installer. |
+| `docs/spotlight/` | Official screenshots used in documentation. |
 
-The project intentionally contains only the two features it ships. Please do not add the upstream
-WacOS applications, dock, menu bar or window-decoration modules back to this repository.
+> *Note: Please do not submit PRs adding upstream WacOS applications such as the desktop dock, menu bar, or window decoration modules. Spotlight intentionally ships only Spotlight Search and the Dynamic Island.*
 
-## Development environment
+---
 
-- Windows 11 (64-bit)
-- Visual Studio 2022, or the Build Tools, with **Desktop development with C++**
-- No package manager, no submodules, no runtime to install
+## 💻 Development Environment Setup
 
-## Build and run
+- **Operating System**: Windows 11 (64-bit)
+- **Compiler**: Visual Studio 2022 (or MSVC Build Tools) with the **Desktop development with C++** workload.
+- **Dependencies**: None. No package managers, submodules, or external runtimes are required.
+
+---
+
+## 🔨 Build & Run Instructions
+
+Open a standard Command Prompt (`cmd`) at the repository root:
 
 ```bat
-build.cmd              :: everything
-build.cmd shell        :: only bin\WacOSShell.exe
-build.cmd ajustes      :: only bin\WacOSSettings.exe
+build.cmd              :: Build everything (shell + settings)
+build.cmd shell      :: Build bin\WacOSShell.exe only
+build.cmd ajustes    :: Build bin\WacOSSettings.exe only
 ```
 
-Run `bin\WacOSShell.exe` and press `Alt + Space`. If an older instance is running, quit it first
-(`Ctrl + Alt + Shift + F12`) — the linker cannot replace a running executable.
+To test your changes:
+1. Run `bin\WacOSShell.exe`.
+2. Press `Alt + Space` to open search.
+3. If an older background instance is already running, quit it first using `Ctrl + Alt + Shift + F12` (the Windows linker cannot overwrite a locked running executable).
 
-## Branch and commit conventions
+---
 
-- Branch from `main`: `fix/shortcut-conflict`, `feat/island-timer`, `docs/install-notes`.
-- One logical change per commit. Present tense, imperative subject, ≤ 72 characters:
+## 🌿 Branch & Commit Conventions
 
+- **Branch Naming**: Create feature or fix branches prefixed appropriately:
+  - `fix/shortcut-conflict`
+  - `feat/island-timer`
+  - `docs/update-readme`
+- **Commit Messages**: Keep subject lines imperative, present-tense, and under 72 characters:
   ```text
   Hide the island while a borderless fullscreen window is in front
   ```
+- Explain *why* a change was made in the commit body when the reasoning is not immediately obvious from the diff.
 
-- Explain *why* in the body when the reason is not obvious from the diff.
-- Never force-push a branch other people may have checked out.
+---
 
-## Reporting bugs
+## 🔀 Pull Request Process
 
-Include:
+1. **Test Locally**: Build the project with `build.cmd` and verify that the features affected by your change work correctly.
+2. **Open PR**: Provide a clear description outlining what changed, why, and how you verified it.
+3. **CI Validation**: Ensure GitHub Actions builds successfully on the Windows CI runner.
+4. **Iterate**: Address reviewer feedback with clean additional commits rather than destructive force-pushes.
 
-- Windows version and build (`winver`), display scaling and number of monitors;
-- what you did, what you expected, what happened;
-- `bin\shell.log` if the shell is involved (it is rewritten on every launch);
-- the relevant lines of `%APPDATA%\Shell\ajustes.txt`.
+---
 
-Please check whether the bug also happens with the other feature turned off in Settings; that single
-data point usually identifies which subsystem is responsible.
+## 📜 Quality Standards
 
-## Feature requests
-
-Describe the problem, not only the solution, and say how the feature fits Spotlight Search or the
-Dynamic Island. Changes to window management, taskbar behaviour or fullscreen handling need a
-reproduction before they are accepted — those areas are shared with every other application on the
-desktop.
-
-## Pull request process
-
-1. Build locally and run the scenarios your change touches.
-2. Fill in a short description: what changed, why, how you tested it.
-3. Keep the diff focused. Refactors unrelated to the change belong in their own PR.
-4. CI must be green (it builds the app and the installer on a Windows runner).
-5. A maintainer reviews; address comments with new commits rather than force-pushes.
-
-## Quality expectations
-
-- Match the style of the surrounding code: 4-space indent, `L"…"` wide strings, no exceptions in UI code.
-- No new dependencies. The application must stay buildable with the MSVC toolchain alone.
-- Do not add background polling loops to fix timing problems; use the existing event/timer hooks.
-- Any user-visible string goes through the translation table (`src/comum/idioma_*.inc`) with an
-  English fallback.
-- Never commit build output (`bin/`, `*.obj`, logs), personal paths or credentials.
-
-## Testing
-
-Minimum before a PR:
-
-- the app builds with `build.cmd`;
-- Spotlight opens with `Alt + Space`, finds and launches an application, closes with `Esc`;
-- the Dynamic Island shows, hides and does not cover fullscreen applications;
-- Settings opens, changes the shortcut, and the change takes effect without restarting.
-
-State in the PR which of these you actually ran. “Not tested” is acceptable; claiming a test that was
-not performed is not.
-
-## License and attribution
-
-By contributing you agree that your contribution is licensed under the same terms as the project
-(see [LICENSE](LICENSE)). Keep the original WacOS copyright notices and the attribution in
-[NOTICE.md](NOTICE.md) intact; do not relicense the project or any part of it.
+- **Coding Style**: Match the surrounding codebase (4-space indentation, `L"…"` wide strings, zero exceptions in UI code).
+- **Zero New Dependencies**: Maintain the requirement that the project builds using the MSVC toolchain alone.
+- **Event-Driven**: Do not add continuous background polling loops to solve timing issues; rely on existing Win32 event hooks and timers.
+- **Localization**: Any user-visible text must be added to the translation tables (`src/comum/idioma_*.inc`) with a proper English fallback.
+- **No Artifacts**: Never commit compiled binaries (`bin/`, `*.obj`), build logs, personal configuration paths, or credentials.

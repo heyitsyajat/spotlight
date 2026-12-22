@@ -35,8 +35,6 @@ const SchemaEntry g_schema[] = {
       { {L"notch", L"Entalhe (Notch)"}, {L"ilha", L"Pílula (Ilha)"}, {L"notificacao", L"Somente notificações"} }, INT_MIN, INT_MAX, L"ilha", false },
     { L"ilha_desloc", Type::Int, L"0", L"Deslocamento horizontal da Ilha (pt)", {}, -200, 200, L"ilha", false },
     { L"ilha_posicao", Type::String, L"topo_centro", L"Posição da Ilha", {}, INT_MIN, INT_MAX, L"ilha", false },
-    { L"ilha_desloc_y", Type::Int, L"0", L"Deslocamento vertical da Ilha (pt)", {}, -200, 200, L"ilha", false },
-    { L"ilha_margem", Type::Int, L"8", L"Margem das bordas da Ilha (pt)", {}, 0, 120, L"ilha", false },
     { L"ilha_cor", Type::String, L"", L"Cor da Ilha (hex)", {}, INT_MIN, INT_MAX, L"ilha", false },
     { L"ilha_opacidade", Type::Float, L"0.9", L"Opacidade da Ilha", {}, 0, 100, L"ilha", false },
     { L"ilha_vidro", Type::Bool, L"1", L"Vidro na Ilha", {}, INT_MIN, INT_MAX, L"ilha", false },

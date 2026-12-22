@@ -119,8 +119,6 @@ Style g_style = S_NOTCH;
 float g_barPt = 24;          // altura da barra de menus (pt)
 float g_deslocPt;            // deslocamento da ilha para o lado (pt), para o entalhe cair na câmera física
 int g_pos = 0;               // posição da pílula (ilha_posicao); 0 = topo, centro (o Notch fica sempre no topo)
-float g_deslocYPt;           // deslocamento vertical fino (pt)
-float g_margemPt = 8;        // margem das bordas (pt) nas posições ancoradas
 bool g_full;                 // app em tela cheia no monitor principal (ou tela travada): some
 bool g_shown;
 Mode g_mode = M_HIDDEN, g_prev = M_HIDDEN;
@@ -1101,8 +1099,9 @@ void Place() {
     // da barra. A janela é maior que a forma, então a âncora usa a largura/altura atuais da mola: a pílula encosta
     // na borda escolhida também enquanto abre e fecha. O estilo Notch ignora ilha_posicao e fica sempre no topo.
     int pos = Notch() ? 0 : g_pos;
-    int deslocX = (int)std::lround(g_deslocPt * wsc), deslocY = (int)std::lround(g_deslocYPt * wsc);
-    int margin = (int)std::lround(g_margemPt * wsc);
+    // O ajuste fino da câmera (ilha_desloc) vale só no topo/centro; as posições nas bordas encostam na borda escolhida.
+    int deslocX = pos == 0 ? (int)std::lround(g_deslocPt * wsc) : 0;
+    const int inset = (int)std::lround(8.f * wsc);  // recuo fixo das opções que não são as pontas da barra
     float cw = std::max(1.f, g_w.x), ch = std::max(1.f, g_h.x);
     int shapeLeft = (int)std::lround((WMAX - cw) / 2.f * wsc);
     int shapeRight = (int)std::lround((WMAX + cw) / 2.f * wsc);
@@ -1112,17 +1111,17 @@ void Place() {
     bool right = (pos == 2 || pos == 5 || pos == 8 || pos == 10);
     bool bottom = (pos >= 3);
     bool aboveBar = (pos == 6 || pos == 7 || pos == 8);
-    bool onBar = (pos == 9 || pos == 10);  // na barra de tarefas, nas pontas da tela
+    bool onBarEdge = (pos == 9 || pos == 10);  // na barra de tarefas, nas pontas da tela
     int x;
-    if (left) x = mi.rcMonitor.left + (onBar ? 0 : margin) - shapeLeft + deslocX;
-    else if (right) x = mi.rcMonitor.right - (onBar ? 0 : margin) - shapeRight + deslocX;
+    if (left) x = mi.rcMonitor.left + (onBarEdge ? 0 : inset) - shapeLeft + deslocX;
+    else if (right) x = mi.rcMonitor.right - (onBarEdge ? 0 : inset) - shapeRight + deslocX;
     else x = (mi.rcMonitor.left + mi.rcMonitor.right - (int)std::lround(WMAX * wsc)) / 2 + deslocX;
     int y;
     if (bottom) {
-        int edge = aboveBar ? mi.rcWork.bottom - margin : mi.rcMonitor.bottom;  // acima da barra usa a área de trabalho
-        y = edge - shapeBottom + deslocY;
+        int edgeY = aboveBar ? mi.rcWork.bottom : mi.rcMonitor.bottom;  // acima da barra usa a área de trabalho
+        y = edgeY - shapeBottom;  // a base da forma encosta exatamente na borda
     } else {
-        y = mi.rcMonitor.top + deslocY;
+        y = mi.rcMonitor.top;
     }
     // a forma (não a janela transparente) fica dentro do monitor
     int minX = mi.rcMonitor.left - shapeLeft, maxX = mi.rcMonitor.right - shapeRight;
@@ -2778,8 +2777,6 @@ void ilha::Reload() {
     g_pos = ps == L"topo_esq" ? 1 : ps == L"topo_dir" ? 2 : ps == L"fundo_esq" ? 3 : ps == L"fundo_meio" ? 4 :
             ps == L"fundo_dir" ? 5 : ps == L"fundo_esq_acima" ? 6 : ps == L"fundo_meio_acima" ? 7 : ps == L"fundo_dir_acima" ? 8 :
             ps == L"barra_esq" ? 9 : ps == L"barra_dir" ? 10 : 0;
-    g_deslocYPt = std::clamp((float)_wtof(shell::Setting(L"ilha_desloc_y", L"0").c_str()), -200.f, 200.f);
-    g_margemPt = std::clamp((float)_wtof(shell::Setting(L"ilha_margem", L"8").c_str()), 0.f, 120.f);
     g_featMedia = shell::Setting(L"ilha_media", L"1") != L"0";
     g_featTimer = shell::Setting(L"ilha_timer", L"1") != L"0";
     g_featShelf = shell::Setting(L"ilha_estante", L"1") != L"0";

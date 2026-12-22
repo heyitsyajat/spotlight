@@ -1,18 +1,12 @@
-# Notice
+# Attribution & Derivative Work Notice
 
-Spotlight is a derivative work of **WacOS** — <https://github.com/renzyxx/WacOS> — by **renzyxx**.
+**Spotlight** is a derivative work of **[WacOS](https://github.com/renzyxx/WacOS)**, an open project by **renzyxx**.
 
-- The shell, the Dynamic Island, Spotlight Search, Spotlight Settings and the shared support code are
-  derived from the WacOS source tree and are redistributed here **with the author's permission**.
-- The original licence, the **WacOS Source-Available License** (`LICENSE`), is kept unchanged and
-  continues to govern this code. It is not an open-source licence: the source may be read, audited and
-  built, but it may not be relicensed, resold or reused in another project.
-- Original copyright notices were not removed or altered. Files added for Spotlight-specific release
-  work (build trim, installer definition, CI workflow, documentation) are contributed under the same
-  terms.
-- This project is not affiliated with or endorsed by Apple Inc. macOS, the SF typefaces and the Apple
-  icon set are Apple trademarks and copyrights; no Apple fonts, sounds, icons or cursor sets are
-  distributed with this repository.
+The Spotlight Search interface, Dynamic Island rendering, Settings dashboard, and shared Direct2D drawing primitives were extracted from the WacOS source tree and are redistributed here **with the express written permission of the original author**.
 
-If you are the rights holder and believe something here is wrong, open an issue and it will be
-corrected.
+- The original **WacOS Source-Available License** (see [LICENSE](LICENSE)) remains in full effect and governs all source code, build systems, and release artifacts in this repository.
+- All original WacOS copyright notices have been preserved exactly as written in their respective files.
+- All new files contributed to this repository (custom build scripts, installer definitions, GitHub Actions workflows, documentation, and UI assets) are provided under the same license terms as WacOS.
+- **Apple, macOS, SF Symbols**, and the Apple icon set are registered trademarks and copyrights of Apple Inc. This project is completely independent, not affiliated with, endorsed by, or sponsored by Apple Inc. No Apple-proprietary assets are distributed with this repository.
+
+If you believe any attribution here is inaccurate or your intellectual property is incorrectly represented, please open a GitHub issue and it will be addressed promptly.

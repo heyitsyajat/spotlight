@@ -52,9 +52,11 @@ jobs:
       - name: Report errors
         if: failure()
         run: |
-          B=$( { grep -E "^e: |error: |FAILURE|What went wrong|Caused by:|^> Task .*FAILED|Execution failed" build.log || true; } | head -60 | paste -sd'|' - )
+          CLEAN=$(sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' build.log 2>/dev/null | tr -d '\r')
+          B=$(printf '%s\n' "$CLEAN" | tail -60 | paste -sd'|' -)
           [ -n "$B" ] && echo "::error title=ANDROID_BUILD::$B"
-          T=$( { grep -E "FAILED|AssertionError|expected:|Test failed" test.log || true; } | head -40 | paste -sd'|' - )
+          CLEANT=$(sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' test.log 2>/dev/null | tr -d '\r')
+          T=$(printf '%s\n' "$CLEANT" | grep -E "FAILED|AssertionError|expected:|Test failed" | head -40 | paste -sd'|' -)
           [ -n "$T" ] && echo "::error title=ANDROID_TEST::$T"
           true
 

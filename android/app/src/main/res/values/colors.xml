@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="spotlight_window">#FFFAFAFC</color>
+    <color name="spotlight_window_dark">#FF08080C</color>
+    <color name="ic_launcher_background">#FF0B0B12</color>
+    <color name="spotlight_accent">#FF7C8CFF</color>
+</resources>

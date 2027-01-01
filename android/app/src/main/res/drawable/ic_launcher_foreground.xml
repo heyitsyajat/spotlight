@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Original Spotlight mark: a dark glass pill, a camera dot and a specular edge. -->
+    <path
+        android:pathData="M34,54 a15,15 0 0,1 15,-15 h10 a15,15 0 0,1 15,15 a15,15 0 0,1 -15,15 h-10 a15,15 0 0,1 -15,-15 z"
+        android:fillColor="#FF0A0A10" />
+    <path
+        android:pathData="M34,54 a15,15 0 0,1 15,-15 h10 a15,15 0 0,1 15,15 a15,15 0 0,1 -15,15 h-10 a15,15 0 0,1 -15,-15 z"
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="1.2" />
+    <path
+        android:pathData="M64,54 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0"
+        android:fillColor="#FF8E9BFF" />
+    <path
+        android:pathData="M64,54 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0"
+        android:fillColor="#FF10142A" />
+    <path
+        android:pathData="M41,47 a9,7 0 0,1 6,-3.5"
+        android:strokeColor="#55FFFFFF"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+</vector>

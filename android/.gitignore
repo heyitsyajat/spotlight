@@ -1,0 +1,6 @@
+# Gradle / Android build output (Android app only; Windows build ignores this tree)
+.gradle/
+build/
+local.properties
+/app/build/
+/captures/

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Spotlight</string>
+    <string name="notification_listener_label">Spotlight</string>
+
+    <string name="channel_island_name">Dynamic Island</string>
+    <string name="channel_island_desc">Keeps the Spotlight Dynamic Island available.</string>
+    <string name="notif_island_title">Spotlight Dynamic Island</string>
+    <string name="notif_island_text">Live activities are shown around your camera.</string>
+
+    <string name="perm_overlay_title">Display over other apps</string>
+    <string name="perm_overlay_desc">Required to draw the island around your camera cutout.</string>
+    <string name="perm_notifications_title">Notification access</string>
+    <string name="perm_notifications_desc">Required for media controls and notification previews.</string>
+    <string name="perm_notifications_post_title">Notifications</string>
+    <string name="perm_notifications_post_desc">Required to show the ongoing island notification.</string>
+
+    <string name="about_body">Spotlight for Android brings the Dynamic Island experience to your phone. Independent from Spotlight for Windows.</string>
+    <string name="media_no_title">Now Playing</string>
+</resources>

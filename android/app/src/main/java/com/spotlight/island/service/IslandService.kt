@@ -164,11 +164,26 @@ class IslandService : Service() {
     }
 
     private fun applyBlur() {
-        val lp = islandView?.layoutParams as? WindowManager.LayoutParams ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            lp.backgroundBlurRadius = if (settings.blur && settings.glass) BLUR_RADIUS else 0
-            val wm = getSystemService(WindowManager::class.java)
-            islandView?.let { wm.updateViewLayout(it, lp) }
+        val view = islandView ?: return
+        val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val radius = if (settings.blur && settings.glass) BLUR_RADIUS else 0
+        if (!setBlurRadius(lp, radius)) return
+        val wm = getSystemService(WindowManager::class.java)
+        wm.updateViewLayout(view, lp)
+    }
+
+    /**
+     * Window blur behind an overlay is only reachable through a hidden layout-param field.
+     * It is a visual nicety, so failure is ignored and the glass painter carries the look.
+     */
+    private fun setBlurRadius(lp: WindowManager.LayoutParams, radius: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        return try {
+            val field = WindowManager.LayoutParams::class.java.getField("backgroundBlurRadius")
+            field.setInt(lp, radius)
+            true
+        } catch (e: Throwable) {
+            false
         }
     }
 
@@ -205,9 +220,7 @@ class IslandService : Service() {
             lp.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            lp.backgroundBlurRadius = if (settings.blur && settings.glass) BLUR_RADIUS else 0
-        }
+        setBlurRadius(lp, if (settings.blur && settings.glass) BLUR_RADIUS else 0)
         wm.addView(view, lp)
         islandView = view
     }

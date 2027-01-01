@@ -107,7 +107,7 @@ class IslandView @JvmOverloads constructor(
     private var pressed = false
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val longPressTimeout = ViewConfiguration.get(context).longPressTimeout.toLong()
+    private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {

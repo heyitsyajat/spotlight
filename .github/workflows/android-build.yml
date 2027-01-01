@@ -52,12 +52,11 @@ jobs:
       - name: Report errors
         if: failure()
         run: |
-          grep -E "^e: |error: |FAILURE: |What went wrong|Caused by:" build.log | tail -80 | while IFS= read -r line; do
-            echo "::error::android-build: $line"
-          done
-          grep -E "FAILED|expected:|AssertionError" test.log | tail -40 | while IFS= read -r line; do
-            echo "::error::android-test: $line"
-          done
+          B=$( { grep -E "^e: |error: |FAILURE|What went wrong|Caused by:|^> Task .*FAILED|Execution failed" build.log || true; } | head -60 | paste -sd'|' - )
+          [ -n "$B" ] && echo "::error title=ANDROID_BUILD::$B"
+          T=$( { grep -E "FAILED|AssertionError|expected:|Test failed" test.log || true; } | head -40 | paste -sd'|' - )
+          [ -n "$T" ] && echo "::error title=ANDROID_TEST::$T"
+          true
 
       - uses: actions/upload-artifact@v4
         if: always()

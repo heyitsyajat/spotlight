@@ -26,7 +26,19 @@ class EasingTest {
 
     @Test
     fun outExpoStartsFast() {
-        // Out-expo should already be well on its way at t=0.1.
-        assertTrue(Easing.outExpo(0.1f) > 0.5f)
+        // 1 - 2^(-10t): half-way at t=0.1, ~94% at t=0.4.
+        assertEquals(0.5f, Easing.outExpo(0.1f), 1e-4f)
+        assertTrue(Easing.outExpo(0.4f) > 0.9f)
+        assertTrue(Easing.outExpo(0.2f) > Easing.outExpo(0.1f))
+    }
+
+    @Test
+    fun outExpoStaysInRange() {
+        var t = 0f
+        while (t <= 1f) {
+            val v = Easing.outExpo(t)
+            assertTrue("out of range at t=$t: $v", v >= 0f && v <= 1f)
+            t += 0.05f
+        }
     }
 }

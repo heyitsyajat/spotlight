@@ -2,6 +2,9 @@ name: android
 
 # Android-only CI. This workflow is separate from the Windows build
 # (.github/workflows/build.yml) and only touches the android/ Gradle project.
+#
+# The SDK is installed directly (rather than via a third-party action) so the job
+# is self-contained and its diagnostics are stable.
 on:
   push:
     branches: ['arena/**']
@@ -22,16 +25,52 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v2
+      - name: Install Android SDK
+        run: |
+          export ANDROID_HOME="$HOME/android-sdk"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fsSL -o /tmp/cmdline-tools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0" \
+            >/dev/null
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          ./gradlew :app:assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
+          exit "${PIPESTATUS[0]}"
 
       - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          ./gradlew :app:testDebugUnitTest --no-daemon --console=plain 2>&1 | tee test.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Report errors
+        if: failure()
+        run: |
+          grep -E "^e: |error: |FAILURE: |What went wrong|Caused by:" build.log | tail -80 | while IFS= read -r line; do
+            echo "::error::android-build: $line"
+          done
+          grep -E "FAILED|expected:|AssertionError" test.log | tail -40 | while IFS= read -r line; do
+            echo "::error::android-test: $line"
+          done
 
       - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gradle-logs
+          path: |
+            android/build.log
+            android/test.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: spotlight-android-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

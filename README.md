@@ -174,10 +174,3 @@ Contributions, bug reports, and feature requests are welcome! Please read [CONTR
 
 ---
 
-## 📄 License & Attribution
-
-Spotlight is derived from [WacOS](https://github.com/renzyxx/WacOS) by renzyxx, and is published with explicit permission. 
-
-The original **WacOS Source-Available License** governs the source code and build artifacts in [LICENSE](LICENSE). Please review [NOTICE.md](NOTICE.md) for full derivative attribution and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for third-party licenses.
-
-*Apple, macOS, SF Symbols, and related product names are trademarks and copyrights of Apple Inc. No Apple proprietary assets are distributed with this repository.*

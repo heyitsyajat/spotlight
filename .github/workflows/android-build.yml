@@ -50,9 +50,36 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "Android SDK ready at $SDK"
 
-      - name: Build debug APK
+      # Signing identity for test builds. Reusing one key means each new build
+      # installs over the previous one; a fresh key per run forces an uninstall.
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android
+          key: spotlight-test-keystore-v1
+
+      - name: Prepare test signing key
         run: |
-          ./gradlew :app:assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
+          set -e
+          KS="$HOME/.android/spotlight-test.jks"
+          mkdir -p "$HOME/.android"
+          if [ -n "${{ secrets.SPOTLIGHT_TEST_KEYSTORE_B64 }}" ]; then
+            echo "${{ secrets.SPOTLIGHT_TEST_KEYSTORE_B64 }}" | base64 -d > "$KS"
+            echo "using keystore from repository secret"
+          elif [ -f "$KS" ]; then
+            echo "using cached test keystore"
+          else
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 \
+              -storepass spotlighttest -keypass spotlighttest \
+              -alias spotlight -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Spotlight Test Build, O=Spotlight, C=IN" >/dev/null 2>&1
+            echo "generated test keystore"
+          fi
+          keytool -list -keystore "$KS" -storepass spotlighttest | tail -2
+
+      - name: Build test APK
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon --console=plain 2>&1 | tee build.log
           exit "${PIPESTATUS[0]}"
 
       - name: Unit tests
@@ -83,30 +110,31 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: spotlight-android-debug
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: spotlight-android-test
+          path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       # Debug builds are also published to a rolling prerelease so the APK has a
       # stable download link for device testing. Nothing here touches the Windows
       # build or its release workflow.
-      - name: Publish debug APK
+      - name: Publish test APK
         if: success() && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           mkdir -p /tmp/apk
-          cp app/build/outputs/apk/debug/*.apk /tmp/apk/spotlight-android-debug.apk
-          ls -l /tmp/apk/spotlight-android-debug.apk
-          NOTES="Debug build of the independent Spotlight for Android app, from commit ${GITHUB_SHA}.
-          Not for distribution; a debug key is used. Install with the phone's package installer or 'adb install -r'."
-          if gh release view android-debug >/dev/null 2>&1; then
-            gh release upload android-debug /tmp/apk/spotlight-android-debug.apk --clobber
-            gh release edit android-debug --prerelease --target "${GITHUB_SHA}" --notes "$NOTES" || true
+          cp app/build/outputs/apk/release/*.apk /tmp/apk/spotlight-android-test.apk
+          ls -l /tmp/apk/spotlight-android-test.apk
+          NOTES="Test build of the independent Spotlight for Android app, from commit ${GITHUB_SHA}.
+          Signed with a throwaway test key, not a production key. Not for distribution.
+          Install with the phone's package installer or 'adb install -r spotlight-android-test.apk'."
+          if gh release view android-test >/dev/null 2>&1; then
+            gh release upload android-test /tmp/apk/spotlight-android-test.apk --clobber
+            gh release edit android-test --prerelease --target "${GITHUB_SHA}" --notes "$NOTES" || true
           else
-            gh release create android-debug /tmp/apk/spotlight-android-debug.apk \
+            gh release create android-test /tmp/apk/spotlight-android-test.apk \
               --prerelease --target "${GITHUB_SHA}" \
-              --title "Spotlight for Android — debug build" \
+              --title "Spotlight for Android — test build" \
               --notes "$NOTES"
           fi

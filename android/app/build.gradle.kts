@@ -17,12 +17,30 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // A stable test key, created once on CI and reused, so successive installs update
+    // in place instead of failing with a signature mismatch. It is a throwaway key
+    // for device testing only — a real release key belongs in the owner's custody.
+    val testKeystore = File(System.getProperty("user.home"), ".android/spotlight-test.jks")
+    signingConfigs {
+        if (testKeystore.exists()) {
+            create("test") {
+                storeFile = testKeystore
+                storePassword = "spotlighttest"
+                keyAlias = "spotlight"
+                keyPassword = "spotlighttest"
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
         }
         release {
             isMinifyEnabled = false
+            // Falls back to the debug key so a local `assembleRelease` still yields
+            // something installable when the shared test key is not present.
+            signingConfig = signingConfigs.findByName("test") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

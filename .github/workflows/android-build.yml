@@ -14,6 +14,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: android
@@ -84,3 +86,27 @@ jobs:
           name: spotlight-android-debug
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # Debug builds are also published to a rolling prerelease so the APK has a
+      # stable download link for device testing. Nothing here touches the Windows
+      # build or its release workflow.
+      - name: Publish debug APK
+        if: success() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p /tmp/apk
+          cp app/build/outputs/apk/debug/*.apk /tmp/apk/spotlight-android-debug.apk
+          ls -l /tmp/apk/spotlight-android-debug.apk
+          NOTES="Debug build of the independent Spotlight for Android app, from commit ${GITHUB_SHA}.
+          Not for distribution; a debug key is used. Install with the phone's package installer or 'adb install -r'."
+          if gh release view android-debug >/dev/null 2>&1; then
+            gh release upload android-debug /tmp/apk/spotlight-android-debug.apk --clobber
+            gh release edit android-debug --prerelease --target "${GITHUB_SHA}" --notes "$NOTES" || true
+          else
+            gh release create android-debug /tmp/apk/spotlight-android-debug.apk \
+              --prerelease --target "${GITHUB_SHA}" \
+              --title "Spotlight for Android — debug build" \
+              --notes "$NOTES"
+          fi
